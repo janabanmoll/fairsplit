@@ -1,0 +1,508 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "FairSplit API",
+    "version": "1.1.0",
+    "description": "Multi-tenant group expense, recurring cost, settlement and account-security API. Each group uses one ISO 4217 currency; amounts are integer minor units at that currency's precision, and currencies are not converted."
+  },
+  "servers": [
+    { "url": "http://localhost:5000", "description": "Local Node server" },
+    { "url": "https://fairstack-api.anmolsikri20022.workers.dev", "description": "Cloudflare Worker" }
+  ],
+  "tags": [
+    { "name": "Auth" },
+    { "name": "Workspace" },
+    { "name": "Groups" },
+    { "name": "Expenses" },
+    { "name": "Recurring" },
+    { "name": "Settlements" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" },
+      "workspaceHeader": { "type": "apiKey", "in": "header", "name": "X-Workspace-Id" },
+      "jobsToken": { "type": "apiKey", "in": "header", "name": "x-jobs-token" }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": ["message"],
+            "properties": {
+              "message": { "type": "string" },
+              "code": { "type": "string" }
+            }
+          }
+        }
+      },
+      "User": {
+        "type": "object",
+        "required": ["id", "name", "email"],
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "email": { "type": "string", "format": "email" }
+        }
+      },
+      "AuthSession": {
+        "type": "object",
+        "required": ["token", "user"],
+        "properties": {
+          "token": { "type": "string" },
+          "user": { "$ref": "#/components/schemas/User" }
+        }
+      },
+      "Member": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "group_id": { "type": "integer" },
+          "user_id": { "type": ["integer", "null"] },
+          "name": { "type": "string" },
+          "email": { "type": "string" }
+        }
+      },
+      "Split": {
+        "type": "object",
+        "required": ["member_id"],
+        "properties": {
+          "member_id": { "type": "integer" },
+          "value": { "type": "number", "description": "Exact amount in the group's minor currency units or percentage, depending on split_mode" },
+          "amount": { "type": "integer", "description": "Computed share in the group's minor currency units" }
+        }
+      },
+      "Expense": {
+        "type": "object",
+        "required": ["id", "group_id", "payer_id", "title", "amount", "category", "expense_date"],
+        "properties": {
+          "id": { "type": "integer" },
+          "group_id": { "type": "integer" },
+          "payer_id": { "type": "integer" },
+          "title": { "type": "string" },
+          "amount": { "type": "integer" },
+          "category": { "type": "string" },
+          "expense_date": { "type": "string", "format": "date" },
+          "note": { "type": "string" },
+          "recurring_id": { "type": ["integer", "null"] },
+          "reversed_at": { "type": ["string", "null"] },
+          "splits": { "type": "array", "items": { "$ref": "#/components/schemas/Split" } }
+        }
+      },
+      "RecurringExpense": {
+        "type": "object",
+        "required": ["id", "group_id", "title", "amount", "payer_id", "member_ids", "frequency", "start_date", "next_run_date"],
+        "properties": {
+          "id": { "type": "integer" },
+          "workspace_id": { "type": "integer" },
+          "group_id": { "type": "integer" },
+          "title": { "type": "string" },
+          "amount": { "type": "integer" },
+          "category": { "type": "string" },
+          "payer_id": { "type": "integer" },
+          "member_ids": { "type": "array", "items": { "type": "integer" } },
+          "frequency": { "type": "string", "enum": ["weekly", "monthly", "yearly"] },
+          "start_date": { "type": "string", "format": "date" },
+          "next_run_date": { "type": "string", "format": "date" },
+          "end_date": { "type": ["string", "null"], "format": "date" },
+          "note": { "type": "string" },
+          "active": { "type": "integer", "enum": [0, 1] },
+          "last_error": { "type": ["string", "null"] }
+        }
+      },
+      "TwoFactorStatus": {
+        "type": "object",
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "enabled_at": { "type": ["string", "null"] },
+          "pending_setup": { "type": "boolean" },
+          "recovery_codes_remaining": { "type": "integer" }
+        }
+      },
+      "Balance": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer" },
+          "name": { "type": "string" },
+          "balance": { "type": "integer" }
+        }
+      },
+      "SettlementSuggestion": {
+        "type": "object",
+        "properties": {
+          "from_id": { "type": "integer" },
+          "from_name": { "type": "string" },
+          "to_id": { "type": "integer" },
+          "to_name": { "type": "string" },
+          "amount": { "type": "integer" }
+        }
+      }
+    }
+  },
+  "security": [{ "bearerAuth": [] }],
+  "paths": {
+    "/api/internal/jobs": {
+      "post": {
+        "tags": ["Workspace"],
+        "summary": "Internal cron: run due schedules, queue eligible digests and deliver the outbox",
+        "description": "Worker-only endpoint called by the Cloudflare cron trigger. Not part of the browser client API.",
+        "security": [{ "jobsToken": [] }],
+        "responses": {
+          "200": { "description": "Run, digest and delivery counters" },
+          "404": { "description": "Missing or wrong jobs token" }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "Service health and table count",
+        "security": [],
+        "responses": { "200": { "description": "Healthy" } }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Create an account and send a verification email",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "email", "password"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "email": { "type": "string", "format": "email" },
+                  "password": { "type": "string", "minLength": 8 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": { "description": "Verification email accepted" },
+          "409": { "description": "Email already registered", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Sign in; supply a TOTP or recovery code when 2FA is enabled",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": {
+                  "email": { "type": "string", "format": "email" },
+                  "password": { "type": "string" },
+                  "totp": { "type": "string", "description": "Six-digit authenticator code or a recovery code" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Signed in", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthSession" } } } },
+          "401": { "description": "Invalid credentials or totp_required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/auth/verify-email": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Consume an email verification token",
+        "security": [],
+        "responses": { "200": { "description": "Verified" }, "400": { "description": "Invalid or expired token" } }
+      }
+    },
+    "/api/auth/forgot-password": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Request a password reset email",
+        "security": [],
+        "responses": { "202": { "description": "Accepted" } }
+      }
+    },
+    "/api/auth/reset-password": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Reset a password using a token",
+        "security": [],
+        "responses": { "200": { "description": "Password changed" }, "400": { "description": "Invalid or expired token" } }
+      }
+    },
+    "/api/auth/2fa/status": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "Read the signed-in user's 2FA state",
+        "responses": { "200": { "description": "Status", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/TwoFactorStatus" } } } } }
+      }
+    },
+    "/api/auth/2fa/setup": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Create a pending TOTP secret and otpauth URL",
+        "responses": { "200": { "description": "Pending secret" }, "409": { "description": "2FA already enabled" } }
+      }
+    },
+    "/api/auth/2fa/enable": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Confirm the pending secret and receive recovery codes",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["code"], "properties": { "code": { "type": "string" } } } } }
+        },
+        "responses": { "201": { "description": "Enabled with one-time recovery codes" }, "400": { "description": "Invalid code or no pending setup" } }
+      }
+    },
+    "/api/auth/2fa/disable": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Disable 2FA after confirming password and a current/recovery code",
+        "responses": { "200": { "description": "Disabled" } }
+      }
+    },
+    "/api/auth/2fa/recovery-codes": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Replace all recovery codes",
+        "responses": { "200": { "description": "New recovery codes" } }
+      }
+    },
+    "/api/auth/revoke-all": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Invalidate every existing session for this user",
+        "responses": { "200": { "description": "Sessions revoked" } }
+      }
+    },
+    "/api/workspace": {
+      "get": {
+        "tags": ["Workspace"],
+        "summary": "Active workspace and unread count",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "responses": { "200": { "description": "Workspace summary" } }
+      },
+      "patch": {
+        "tags": ["Workspace"],
+        "summary": "Rename the active workspace (owner/admin)",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "responses": { "200": { "description": "Renamed" } }
+      }
+    },
+    "/api/workspace/outbox/process": {
+      "post": {
+        "tags": ["Workspace"],
+        "summary": "Deliver queued notification emails now (owner/admin)",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "responses": { "200": { "description": "Delivery counters", "content": { "application/json": { "schema": { "type": "object", "properties": { "delivery": { "type": "object", "properties": { "total": { "type": "integer" }, "sent": { "type": "integer" }, "failed": { "type": "integer" } } } } } } } } }
+      }
+    },
+    "/api/workspace/digest/run": {
+      "post": {
+        "tags": ["Workspace"],
+        "summary": "Queue the weekly digest and optionally deliver it now (owner/admin)",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "force": { "type": "boolean" }, "deliver": { "type": "boolean" } } } } }
+        },
+        "responses": { "200": { "description": "Digest queue and delivery counters" } }
+      }
+    },
+    "/api/workspace/recurring/run": {
+      "post": {
+        "tags": ["Recurring"],
+        "summary": "Materialise every due schedule in the active workspace (owner/admin)",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "requestBody": {
+          "content": { "application/json": { "schema": { "type": "object", "properties": { "today": { "type": "string", "format": "date" } } } } }
+        },
+        "responses": { "200": { "description": "Run summary with created count and per-schedule errors" } }
+      }
+    },
+    "/api/groups": {
+      "get": {
+        "tags": ["Groups"],
+        "summary": "List groups in the active workspace",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "responses": { "200": { "description": "Groups with balances" } }
+      },
+      "post": {
+        "tags": ["Groups"],
+        "summary": "Create a group",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "description": { "type": "string" },
+                  "currency": { "type": "string", "pattern": "^[A-Z]{3}$", "default": "INR", "description": "Supported ISO 4217 currency code" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Created" } }
+      }
+    },
+    "/api/groups/{id}": {
+      "get": {
+        "tags": ["Groups"],
+        "summary": "Group detail with members, expenses, balances, suggestions and stats",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Group detail" }, "404": { "description": "Not found" } }
+      }
+    },
+    "/api/groups/{id}/expenses": {
+      "get": {
+        "tags": ["Expenses"],
+        "summary": "List group expenses",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Paginated expenses" } }
+      },
+      "post": {
+        "tags": ["Expenses"],
+        "summary": "Add an expense with exact integer splits",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title", "amount", "expense_date", "payer_id", "split_mode", "splits"],
+                "properties": {
+                  "title": { "type": "string" },
+                  "amount": { "type": "integer" },
+                  "category": { "type": "string" },
+                  "expense_date": { "type": "string", "format": "date" },
+                  "note": { "type": "string" },
+                  "payer_id": { "type": "integer" },
+                  "split_mode": { "type": "string", "enum": ["equal", "amounts", "percent"] },
+                  "splits": { "type": "array", "items": { "$ref": "#/components/schemas/Split" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Created", "content": { "application/json": { "schema": { "type": "object", "properties": { "expense": { "$ref": "#/components/schemas/Expense" } } } } } }, "400": { "description": "Validation error" } }
+      }
+    },
+    "/api/groups/{id}/recurring": {
+      "get": {
+        "tags": ["Recurring"],
+        "summary": "List recurring schedules for a group",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Schedules", "content": { "application/json": { "schema": { "type": "object", "properties": { "recurring": { "type": "array", "items": { "$ref": "#/components/schemas/RecurringExpense" } } } } } } } }
+      },
+      "post": {
+        "tags": ["Recurring"],
+        "summary": "Create a recurring expense schedule",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title", "amount", "payer_id", "member_ids", "frequency", "start_date"],
+                "properties": {
+                  "title": { "type": "string" },
+                  "amount": { "type": "integer" },
+                  "category": { "type": "string" },
+                  "payer_id": { "type": "integer" },
+                  "member_ids": { "type": "array", "items": { "type": "integer" } },
+                  "frequency": { "type": "string", "enum": ["weekly", "monthly", "yearly"] },
+                  "start_date": { "type": "string", "format": "date" },
+                  "end_date": { "type": ["string", "null"], "format": "date" },
+                  "note": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Schedule created" } }
+      }
+    },
+    "/api/recurring/{id}": {
+      "patch": {
+        "tags": ["Recurring"],
+        "summary": "Pause or resume a schedule",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["active"], "properties": { "active": { "type": "boolean" } } } } } },
+        "responses": { "200": { "description": "Updated" } }
+      },
+      "delete": {
+        "tags": ["Recurring"],
+        "summary": "Delete a schedule without touching existing expenses",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Deleted" } }
+      }
+    },
+    "/api/groups/{id}/balances": {
+      "get": {
+        "tags": ["Groups"],
+        "summary": "Per-member balances",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Balances", "content": { "application/json": { "schema": { "type": "object", "properties": { "balances": { "type": "array", "items": { "$ref": "#/components/schemas/Balance" } }, "my_member_id": { "type": "integer" } } } } } } }
+      }
+    },
+    "/api/groups/{id}/suggestions": {
+      "get": {
+        "tags": ["Groups"],
+        "summary": "Debt-simplified settlement plan",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Suggested transfers", "content": { "application/json": { "schema": { "type": "object", "properties": { "suggestions": { "type": "array", "items": { "$ref": "#/components/schemas/SettlementSuggestion" } } } } } } } }
+      }
+    },
+    "/api/groups/{id}/settlements": {
+      "get": {
+        "tags": ["Settlements"],
+        "summary": "List settlements",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Settlements" } }
+      },
+      "post": {
+        "tags": ["Settlements"],
+        "summary": "Record a payment between members",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "201": { "description": "Settlement recorded" } }
+      }
+    },
+    "/api/dashboard": {
+      "get": {
+        "tags": ["Groups"],
+        "summary": "Cross-group dashboard summary",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "responses": { "200": { "description": "Summary and recent activity grouped by each group's currency" } }
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+node_modules/
+client/dist/
+server/data/
+.wrangler/
+worker/.wrangler/
+worker/.mf/
+worker/dist-worker/
+.env
+client/.env
+server/.env
+worker/.dev.vars
+*.log
+.DS_Store

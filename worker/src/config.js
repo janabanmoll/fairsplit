@@ -1,0 +1,25 @@
+export function setEnv(env) {
+  globalThis.__FAIRSPLIT_ENV__ = env || {};
+}
+
+export const config = {
+  get jwtSecret() {
+    const secret = globalThis.__FAIRSPLIT_ENV__?.JWT_SECRET;
+    if (!secret || secret.length < 32) {
+      throw new Error('JWT_SECRET must be set to at least 32 characters');
+    }
+    return secret;
+  },
+  get allowedOrigins() {
+    return (globalThis.__FAIRSPLIT_ENV__?.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+  },
+  get isProduction() {
+    return globalThis.__FAIRSPLIT_ENV__?.NODE_ENV === 'production';
+  },
+  get autoVerifyEmails() {
+    return globalThis.__FAIRSPLIT_ENV__?.AUTO_VERIFY_EMAILS === 'true';
+  },
+};

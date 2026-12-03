@@ -1,0 +1,477 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { installEmailCapture } from './email.js';
+
+const tempDir = mkdtempSync(path.join(os.tmpdir(), 'fairsplit-features-'));
+process.env.FAIRSPLIT_DB_PATH = path.join(tempDir, 'test.db');
+process.env.JWT_SECRET = 'test-secret-that-is-long-enough-for-jwt';
+
+const { default: app } = await import('../src/app.js');
+const { closeDb, getDb } = await import('../src/db/index.js');
+const { totpCode } = await import('../src/services/totp.js');
+const server = app.listen(0);
+const base = `http://127.0.0.1:${server.address().port}`;
+const mail = installEmailCapture();
+
+test.after(() => {
+  server.close();
+  closeDb();
+  rmSync(tempDir, { recursive: true, force: true });
+});
+
+async function request(urlPath, { method = 'GET', body, token, workspaceId } = {}) {
+  const response = await fetch(`${base}${urlPath}`, {
+    method,
+    headers: {
+      ...(body ? { 'content-type': 'application/json' } : {}),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(workspaceId ? { 'x-workspace-id': String(workspaceId) } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: response.status, body: await response.json().catch(() => null) };
+}
+
+async function createAccount(name, address) {
+  // Tests share one IP, so reset auth buckets instead of tripping the limiter
+  // as the number of accounts in this file grows. Rate limiting has its own test.
+  getDb().prepare("DELETE FROM rate_limits WHERE bucket LIKE 'auth:%'").run();
+
+  const password = 'Password123!';
+  const registered = await request('/api/auth/register', {
+    method: 'POST',
+    body: { name, email: address, password },
+  });
+  assert.equal(registered.status, 202);
+  await mail.verifyRegisteredAccount(request, address);
+  const login = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email: address, password },
+  });
+  assert.equal(login.status, 200);
+  const workspaces = await request('/api/workspaces', { token: login.body.token });
+  return {
+    token: login.body.token,
+    user: login.body.user,
+    workspaceId: workspaces.body.workspaces[0].id,
+    password,
+  };
+}
+
+test('TOTP setup, login challenge, recovery codes and disable', async () => {
+  const account = await createAccount('Two Factor', 'twofactor@test.dev');
+
+  const before = await request('/api/auth/2fa/status', { token: account.token });
+  assert.equal(before.status, 200);
+  assert.equal(before.body.enabled, false);
+
+  const setup = await request('/api/auth/2fa/setup', { method: 'POST', token: account.token });
+  assert.equal(setup.status, 200);
+  assert.match(setup.body.secret, /^[A-Z2-7]{20,}$/);
+  assert.match(setup.body.otpauth_url, /^otpauth:\/\/totp\//);
+
+  const enabled = await request('/api/auth/2fa/enable', {
+    method: 'POST',
+    token: account.token,
+    body: { code: totpCode(setup.body.secret) },
+  });
+  assert.equal(enabled.status, 201);
+  assert.equal(enabled.body.recovery_codes.length, 8);
+
+  const challenge = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'twofactor@test.dev', password: account.password },
+  });
+  assert.equal(challenge.status, 401);
+  assert.equal(challenge.body.error.code, 'totp_required');
+
+  const wrong = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'twofactor@test.dev', password: account.password, totp: '000000' },
+  });
+  assert.equal(wrong.status, 400);
+
+  const withTotp = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'twofactor@test.dev', password: account.password, totp: totpCode(setup.body.secret) },
+  });
+  assert.equal(withTotp.status, 200);
+
+  const recovery = enabled.body.recovery_codes[0];
+  const withRecovery = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'twofactor@test.dev', password: account.password, totp: recovery },
+  });
+  assert.equal(withRecovery.status, 200);
+
+  const reused = await request('/api/auth/login', {
+    method: 'POST',
+    body: { email: 'twofactor@test.dev', password: account.password, totp: recovery },
+  });
+  assert.equal(reused.status, 400);
+
+  const disabled = await request('/api/auth/2fa/disable', {
+    method: 'POST',
+    token: withTotp.body.token,
+    body: { password: account.password, code: totpCode(setup.body.secret) },
+  });
+  assert.equal(disabled.status, 200);
+  assert.equal(disabled.body.enabled, false);
+});
+
+test('recurring schedules materialise once per due date and clamp month ends', async () => {
+  const account = await createAccount('Recurring Owner', 'recurring@test.dev');
+  const group = await request('/api/groups', {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { name: 'Household' },
+  });
+  assert.equal(group.status, 201);
+  const groupId = group.body.group.id;
+  const aliceId = group.body.group.my_member_id;
+
+  const schedule = await request(`/api/groups/${groupId}/recurring`, {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: {
+      title: 'Rent',
+      amount: 300000,
+      category: 'bills',
+      payer_id: aliceId,
+      member_ids: [aliceId],
+      frequency: 'monthly',
+      start_date: '2026-01-05',
+      note: 'Monthly rent',
+    },
+  });
+  assert.equal(schedule.status, 201);
+  const scheduleId = schedule.body.recurring.id;
+
+  const firstRun = await request('/api/workspace/recurring/run', {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { today: '2026-03-05' },
+  });
+  assert.equal(firstRun.status, 200);
+  assert.equal(firstRun.body.run.created, 3);
+
+  const expenses = await request(`/api/groups/${groupId}/expenses`, {
+    token: account.token,
+    workspaceId: account.workspaceId,
+  });
+  assert.equal(expenses.body.expenses.length, 3);
+  assert.deepEqual(
+    expenses.body.expenses.map((expense) => expense.expense_date).sort(),
+    ['2026-01-05', '2026-02-05', '2026-03-05'],
+  );
+  assert.ok(expenses.body.expenses.every((expense) => expense.recurring_id === scheduleId));
+
+  const secondRun = await request('/api/workspace/recurring/run', {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { today: '2026-03-05' },
+  });
+  assert.equal(secondRun.body.run.created, 0);
+
+  const list = await request(`/api/groups/${groupId}/recurring`, {
+    token: account.token,
+    workspaceId: account.workspaceId,
+  });
+  assert.equal(list.body.recurring[0].next_run_date, '2026-04-05');
+
+  const paused = await request(`/api/recurring/${scheduleId}`, {
+    method: 'PATCH',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { active: false },
+  });
+  assert.equal(paused.status, 200);
+  assert.equal(paused.body.recurring.active, 0);
+
+  const deleted = await request(`/api/recurring/${scheduleId}`, {
+    method: 'DELETE',
+    token: account.token,
+    workspaceId: account.workspaceId,
+  });
+  assert.equal(deleted.status, 200);
+});
+
+test('creating a workspace keeps the requested name', async () => {
+  const account = await createAccount('Workspace Owner', 'workspace-name@test.dev');
+  const created = await request('/api/workspaces', {
+    method: 'POST',
+    token: account.token,
+    body: { name: 'Northwind' },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.body.workspace.name, 'Northwind');
+
+  const list = await request('/api/workspaces', { token: account.token });
+  assert.equal(list.body.workspaces.find((workspace) => workspace.id === created.body.workspace.id).name, 'Northwind');
+});
+
+test('monthly recurring returns to its anchored day after a short month', async () => {
+  const account = await createAccount('Month End Owner', 'month-end@test.dev');
+  const group = await request('/api/groups', {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { name: 'Month End' },
+  });
+  const groupId = group.body.group.id;
+  const ownerId = group.body.group.my_member_id;
+
+  const schedule = await request(`/api/groups/${groupId}/recurring`, {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: {
+      title: 'Rent',
+      amount: 1000,
+      category: 'bills',
+      payer_id: ownerId,
+      member_ids: [ownerId],
+      frequency: 'monthly',
+      start_date: '2026-01-31',
+      end_date: '2026-04-30',
+    },
+  });
+  assert.equal(schedule.status, 201);
+
+  const run = await request('/api/workspace/recurring/run', {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { today: '2026-04-30' },
+  });
+  assert.equal(run.body.run.created, 4);
+
+  const expenses = await request(`/api/groups/${groupId}/expenses`, {
+    token: account.token,
+    workspaceId: account.workspaceId,
+  });
+  assert.deepEqual(
+    expenses.body.expenses.map((expense) => expense.expense_date).sort(),
+    ['2026-01-31', '2026-02-28', '2026-03-31', '2026-04-30'],
+  );
+
+  const secondRun = await request('/api/workspace/recurring/run', {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { today: '2026-04-30' },
+  });
+  assert.equal(secondRun.body.run.created, 0);
+
+  const list = await request(`/api/groups/${groupId}/recurring`, {
+    token: account.token,
+    workspaceId: account.workspaceId,
+  });
+  assert.equal(list.body.recurring[0].active, 0);
+  assert.equal(list.body.recurring[0].next_run_date, '2026-05-31');
+});
+
+test('notification outbox delivers email and weekly digests queue once', async () => {
+  const alice = await createAccount('Digest Alice', 'digest-alice@test.dev');
+  const bob = await createAccount('Digest Bob', 'digest-bob@test.dev');
+
+  const group = await request('/api/groups', {
+    method: 'POST',
+    token: alice.token,
+    workspaceId: alice.workspaceId,
+    body: { name: 'Digest Group' },
+  });
+  const groupId = group.body.group.id;
+  const joined = await request('/api/groups/join', {
+    method: 'POST',
+    token: bob.token,
+    body: { code: group.body.group.invite_code },
+  });
+  assert.equal(joined.status, 200);
+
+  const detail = await request(`/api/groups/${groupId}`, {
+    token: alice.token,
+    workspaceId: alice.workspaceId,
+  });
+  const aliceId = detail.body.members.find((member) => member.user_id === alice.user.id).id;
+  const bobId = detail.body.members.find((member) => member.user_id === bob.user.id).id;
+
+  const expense = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: alice.token,
+    workspaceId: alice.workspaceId,
+    body: {
+      title: 'Digest dinner',
+      amount: 10000,
+      category: 'food',
+      expense_date: '2026-03-01',
+      payer_id: aliceId,
+      split_mode: 'equal',
+      splits: [{ member_id: aliceId }, { member_id: bobId }],
+    },
+  });
+  assert.equal(expense.status, 201);
+
+  const queued = await request('/api/workspace/outbox', {
+    token: alice.token,
+    workspaceId: alice.workspaceId,
+  });
+  assert.ok(queued.body.outbox.some((item) => item.subject.includes('Digest Group')));
+
+  const delivery = await request('/api/workspace/outbox/process', {
+    method: 'POST',
+    token: alice.token,
+    workspaceId: alice.workspaceId,
+    body: { limit: 20 },
+  });
+  assert.equal(delivery.status, 200);
+  assert.ok(delivery.body.delivery.sent >= 1);
+  assert.ok(mail.sentEmails.some((message) => message.to === 'digest-bob@test.dev' && message.subject.includes('Digest Group')));
+
+  const digest = await request('/api/workspace/digest/run', {
+    method: 'POST',
+    token: alice.token,
+    workspaceId: alice.workspaceId,
+    body: { force: true },
+  });
+  assert.equal(digest.status, 200);
+  assert.equal(digest.body.digest.queued, 1);
+  assert.equal(digest.body.delivery.sent, 1);
+  assert.ok(mail.sentEmails.some((message) => message.to === 'digest-bob@test.dev' && message.subject.includes('weekly digest')));
+
+  const again = await request('/api/workspace/digest/run', {
+    method: 'POST',
+    token: alice.token,
+    workspaceId: alice.workspaceId,
+    body: {},
+  });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.digest.workspaces, 0);
+});
+
+test('removing a workspace member stops group notifications and email', async () => {
+  const owner = await createAccount('Notify Owner', 'notify-owner@test.dev');
+  const removed = await createAccount('Notify Removed', 'notify-removed@test.dev');
+
+  const group = await request('/api/groups', {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: 'Notify Group' },
+  });
+  assert.equal(group.status, 201);
+  const groupId = group.body.group.id;
+  const ownerMemberId = group.body.group.my_member_id;
+
+  const added = await request(`/api/groups/${groupId}/members`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: removed.user.name, email: removed.user.email },
+  });
+  assert.equal(added.status, 201);
+
+  const db = getDb();
+  const countFor = (table) =>
+    Number(
+      db
+        .prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE user_id = ? AND workspace_id = ?`)
+        .get(removed.user.id, owner.workspaceId).count,
+    );
+  assert.ok(countFor('notifications') >= 1, 'group membership should notify the added user');
+
+  const removal = await request(`/api/workspace/members/${removed.user.id}`, {
+    method: 'DELETE',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(removal.status, 200);
+
+  const notificationsBefore = countFor('notifications');
+  const outboxBefore = countFor('notification_outbox');
+
+  const expense = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: {
+      title: 'Post-removal dinner',
+      amount: 500,
+      category: 'food',
+      expense_date: '2026-03-02',
+      payer_id: ownerMemberId,
+      split_mode: 'equal',
+      splits: [{ member_id: ownerMemberId }],
+    },
+  });
+  assert.equal(expense.status, 201);
+  assert.equal(countFor('notifications'), notificationsBefore);
+  assert.equal(countFor('notification_outbox'), outboxBefore);
+});
+
+test('balances include every settlement, not just the most recent 50', async () => {
+  const owner = await createAccount('Ledger Owner', 'ledger-owner@test.dev');
+  const group = await request('/api/groups', {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: 'Many Payments' },
+  });
+  assert.equal(group.status, 201);
+  const groupId = group.body.group.id;
+  const ownerId = group.body.group.my_member_id;
+
+  const friend = await request(`/api/groups/${groupId}/members`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: 'Paying Friend' },
+  });
+  assert.equal(friend.status, 201);
+  const friendId = friend.body.member.id;
+
+  const expense = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: {
+      title: 'Shared cost',
+      amount: 1000,
+      category: 'other',
+      expense_date: '2026-01-01',
+      payer_id: ownerId,
+      split_mode: 'equal',
+      splits: [{ member_id: ownerId }, { member_id: friendId }],
+    },
+  });
+  assert.equal(expense.status, 201);
+
+  for (let index = 0; index < 51; index += 1) {
+    // The global API limiter is keyed per IP before auth runs, and this file
+    // already makes many requests. Clear the bucket so the fixture can post.
+    if (index % 10 === 0) getDb().prepare('DELETE FROM rate_limits').run();
+    const settlement = await request(`/api/groups/${groupId}/settlements`, {
+      method: 'POST',
+      token: owner.token,
+      workspaceId: owner.workspaceId,
+      body: { from_id: friendId, to_id: ownerId, amount: 10 },
+    });
+    assert.equal(settlement.status, 201);
+  }
+
+  const detail = await request(`/api/groups/${groupId}`, {
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(detail.status, 200);
+  assert.equal(detail.body.settlements.length, 51);
+  assert.equal(detail.body.balances_list.find((member) => member.id === ownerId).balance, -10);
+  assert.equal(detail.body.balances_list.find((member) => member.id === friendId).balance, 10);
+});

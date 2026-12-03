@@ -1,0 +1,318 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, CalendarClock, Check, Copy, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { api } from '../lib/api.js';
+import { CATEGORIES, dateLabel, money } from '../lib/format.js';
+import { useToast } from '../context/ToastContext.jsx';
+import Avatar from '../components/Avatar.jsx';
+import ExpenseRow from '../components/ExpenseRow.jsx';
+import ExpenseModal from '../components/ExpenseModal.jsx';
+import RecurringModal from '../components/RecurringModal.jsx';
+import SettleModal from '../components/SettleModal.jsx';
+
+export default function GroupDetail() {
+  const { id } = useParams();
+  const toast = useToast();
+  const [data, setData] = useState(null);
+  const [ledger, setLedger] = useState([]);
+  const [recurring, setRecurring] = useState([]);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [expenseOpen, setExpenseOpen] = useState(false);
+  const [recurringOpen, setRecurringOpen] = useState(false);
+  const [settlement, setSettlement] = useState(undefined);
+  const [addingMember, setAddingMember] = useState(false);
+  const [memberName, setMemberName] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+
+  const load = useCallback(() => {
+    setLoading(true);
+    Promise.all([api(`/groups/${id}`), api(`/groups/${id}/ledger`), api(`/groups/${id}/recurring`)])
+      .then(([groupData, ledgerData, recurringData]) => {
+        setData(groupData);
+        setLedger(ledgerData.ledger);
+        setRecurring(recurringData.recurring || []);
+      })
+      .catch((requestError) => setError(requestError.message))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  useEffect(load, [load]);
+
+  if (loading && !data) return <div className="loading-grid"><div className="skeleton skeleton--hero" /><div className="skeleton skeleton--card" /><div className="skeleton skeleton--card" /></div>;
+  if (error || !data) return <div className="empty-state"><h3>Group unavailable</h3><p>{error || 'This group could not be found.'}</p><Link className="button button--primary" to="/groups">Back to groups</Link></div>;
+
+  const { group, members, expenses, balances_list: balances, suggestions, settlements, stats } = data;
+  const myBalance = balances.find((member) => member.id === group.my_member_id)?.balance || 0;
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(group.invite_code);
+      toast('Invite code copied');
+    } catch {
+      toast('Select and copy the code manually', 'error');
+    }
+  }
+
+  async function deleteExpense(expense) {
+    if (!window.confirm(`Reverse "${expense.title}"? The original entry stays in the ledger.`)) return;
+    try {
+      await api(`/expenses/${expense.id}`, { method: 'DELETE' });
+      toast('Expense reversed — history preserved');
+      load();
+    } catch (requestError) {
+      toast(requestError.message, 'error');
+    }
+  }
+
+  async function reverseSettlement(settlement) {
+    if (!window.confirm(`Reverse the payment of ${money(settlement.amount, { currency: group.currency })}?`)) return;
+    try {
+      await api(`/settlements/${settlement.id}`, { method: 'DELETE' });
+      toast('Payment reversed — history preserved');
+      load();
+    } catch (requestError) {
+      toast(requestError.message, 'error');
+    }
+  }
+
+  async function toggleSchedule(schedule) {
+    try {
+      await api(`/recurring/${schedule.id}`, { method: 'PATCH', body: { active: !schedule.active } });
+      toast(schedule.active ? 'Recurring schedule paused' : 'Recurring schedule resumed');
+      load();
+    } catch (requestError) {
+      toast(requestError.message, 'error');
+    }
+  }
+
+  async function deleteSchedule(schedule) {
+    if (!window.confirm(`Delete the recurring schedule "${schedule.title}"? Existing expenses stay.`)) return;
+    try {
+      await api(`/recurring/${schedule.id}`, { method: 'DELETE' });
+      toast('Recurring schedule deleted');
+      load();
+    } catch (requestError) {
+      toast(requestError.message, 'error');
+    }
+  }
+
+  async function runRecurring() {
+    try {
+      const result = await api('/workspace/recurring/run', { method: 'POST', body: {} });
+      toast(result.run.created ? `${result.run.created} recurring expense${result.run.created === 1 ? '' : 's'} added` : 'No schedules were due');
+      load();
+    } catch (requestError) {
+      toast(requestError.message, 'error');
+    }
+  }
+
+  async function addMember(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await api(`/groups/${group.id}/members`, { method: 'POST', body: { name: memberName, email: memberEmail } });
+      toast('Member added to the group');
+      setMemberName('');
+      setMemberEmail('');
+      setAddingMember(false);
+      load();
+    } catch (requestError) {
+      toast(requestError.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const filteredExpenses = expenses.filter((expense) => {
+    const matchesCategory = categoryFilter === 'all' || expense.category === categoryFilter;
+    const text = `${expense.title} ${expense.payer_name} ${expense.note}`.toLowerCase();
+    return matchesCategory && text.includes(query.toLowerCase());
+  });
+
+  return (
+    <div className="page-stack">
+      <Link to="/groups" className="back-link"><ArrowLeft size={16} /> All groups</Link>
+
+      <section className="group-header">
+        <div className="group-header__main">
+          <span className="group-header__icon">🧳</span>
+          <div>
+            <h2>{group.name}</h2>
+            <p>{group.description || 'Shared expenses live here.'}</p>
+          </div>
+        </div>
+        <div className="group-header__meta">
+          <button type="button" className="invite-code" onClick={copyCode} title="Copy invite code"><Ticket size={15} /> {group.invite_code} <Copy size={14} /></button>
+          <span>Started {dateLabel(group.created_at?.slice(0, 10))}</span>
+        </div>
+        <div className="group-header__actions">
+          <button type="button" className="button button--ghost" onClick={() => setAddingMember((value) => !value)}><UserPlus size={17} /> Add member</button>
+          <button type="button" className="button button--ghost" onClick={() => setRecurringOpen(true)}><Repeat size={17} /> Recurring</button>
+          <button type="button" className="button button--ghost" onClick={() => setSettlement(suggestions[0] || null)}><Check size={17} /> Settle up</button>
+          <button type="button" className="button button--primary" onClick={() => setExpenseOpen(true)}><Plus size={17} /> Add expense</button>
+        </div>
+      </section>
+
+      {addingMember && (
+        <form className="inline-form card" onSubmit={addMember}>
+          <label className="field"><span>Name</span><input value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Friend's name" required /></label>
+          <label className="field"><span>Email <em>(optional — links their account)</em></span><input type="email" value={memberEmail} onChange={(event) => setMemberEmail(event.target.value)} placeholder="friend@example.com" /></label>
+          <button type="submit" className="button button--primary" disabled={busy}>Add</button>
+        </form>
+      )}
+
+      <div className={`balance-banner ${myBalance >= 0 ? 'balance-banner--positive' : 'balance-banner--negative'}`}>
+        <div>
+          <span>Your balance in this group</span>
+          <strong>{money(Math.abs(myBalance), { currency: group.currency })}</strong>
+          <small>{myBalance > 0 ? 'is owed to you' : myBalance < 0 ? 'you owe to the group' : 'all settled up'}</small>
+        </div>
+        <div className="balance-banner__stats">
+          <div><span>Group spending</span><strong>{money(stats.total_spent, { currency: group.currency })}</strong></div>
+          <div><span>Expenses</span><strong>{stats.expense_count}</strong></div>
+          <div><span>Members</span><strong>{members.length}</strong></div>
+        </div>
+      </div>
+
+      <div className="detail-grid">
+        <section className="card">
+          <div className="card__head">
+            <div><h3>Expenses</h3><p>Every shared cost in this group</p></div>
+          </div>
+          <div className="filter-row">
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search expenses…" />
+            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+              <option value="all">All categories</option>
+              {CATEGORIES.map((category) => <option key={category.id} value={category.id}>{category.icon} {category.label}</option>)}
+            </select>
+          </div>
+          {filteredExpenses.length ? (
+            <div className="expense-list">
+              {filteredExpenses.map((expense) => <ExpenseRow key={expense.id} expense={expense} currency={group.currency} onDelete={deleteExpense} />)}
+            </div>
+          ) : (
+            <div className="empty-state empty-state--small">
+              <ReceiptText size={22} />
+              <p>{expenses.length ? 'No expenses match your filters.' : 'No expenses yet — add the first one.'}</p>
+              {!expenses.length && <button type="button" className="button button--primary button--tiny" onClick={() => setExpenseOpen(true)}>Add expense</button>}
+            </div>
+          )}
+        </section>
+
+        <aside className="detail-side">
+          <section className="card">
+            <div className="card__head"><div><h3>Balances</h3><p>Positive means they get money back</p></div></div>
+            <div className="balance-list">
+              {balances.map((member) => (
+                <div className="person-row" key={member.id}>
+                  <Avatar name={member.name} size="sm" />
+                  <div className="person-row__name">
+                    <strong>{member.name} {member.id === group.my_member_id && <span className="you-tag">you</span>}</strong>
+                    <small>{member.email || 'Group member'}</small>
+                  </div>
+                  <strong className={member.balance > 0 ? 'positive' : member.balance < 0 ? 'negative' : ''}>
+                    {member.balance > 0 ? '+' : member.balance < 0 ? '−' : ''}{money(Math.abs(member.balance), { currency: group.currency })}
+                  </strong>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card__head"><div><h3>Suggested payments</h3><p>The fewest transfers to settle up</p></div></div>
+            {suggestions.length ? (
+              <div className="suggestion-list">
+                {suggestions.map((suggestion, index) => (
+                  <div className="suggestion" key={`${suggestion.from_id}-${suggestion.to_id}-${index}`}>
+                    <div><strong>{suggestion.from_name}</strong><ArrowRight size={14} /><strong>{suggestion.to_name}</strong></div>
+                    <span>{money(suggestion.amount, { currency: group.currency })}</span>
+                    <button type="button" className="button button--tiny button--ghost" onClick={() => setSettlement(suggestion)}>Settle</button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state empty-state--small">🎉 Everyone is square. No payments needed.</div>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card__head"><div><h3>Recurring expenses</h3><p>Added automatically on schedule</p></div><button type="button" className="icon-button" onClick={runRecurring} title="Run due schedules" aria-label="Run due schedules"><Play size={15} /></button></div>
+            {recurring.length ? (
+              <div className="mini-list">
+                {recurring.map((schedule) => (
+                  <div className="mini-row" key={schedule.id}>
+                    <span><CalendarClock size={14} /> {schedule.title}<small className="muted"> · {schedule.frequency} · next {dateLabel(schedule.next_run_date)}</small></span>
+                    <strong>{money(schedule.amount, { currency: group.currency })}</strong>
+                    <button type="button" className="icon-button" onClick={() => toggleSchedule(schedule)} title={schedule.active ? 'Pause schedule' : 'Resume schedule'} aria-label={schedule.active ? 'Pause schedule' : 'Resume schedule'}>
+                      {schedule.active ? <Pause size={14} /> : <Play size={14} />}
+                    </button>
+                    <button type="button" className="icon-button icon-button--danger" onClick={() => deleteSchedule(schedule)} title="Delete schedule" aria-label="Delete schedule"><Trash2 size={14} /></button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state empty-state--small">
+                <Repeat size={22} />
+                <p>No recurring expenses yet.</p>
+                <button type="button" className="button button--primary button--tiny" onClick={() => setRecurringOpen(true)}>Schedule one</button>
+              </div>
+            )}
+            {recurring.some((schedule) => schedule.last_error) && (
+              <p className="hint">{recurring.filter((schedule) => schedule.last_error).map((schedule) => `${schedule.title}: ${schedule.last_error}`).join(' · ')}</p>
+            )}
+          </section>
+
+          <section className="card">
+            <div className="card__head"><div><h3>Members</h3><p>{members.length} people in this group</p></div><UsersRound size={18} className="muted" /></div>
+            <div className="member-list">
+              {members.map((member) => (
+                <div className="person-row" key={member.id}>
+                  <Avatar name={member.name} size="sm" />
+                  <div className="person-row__name"><strong>{member.name}</strong><small>{member.email || 'Invited member'}</small></div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card__head"><div><h3>Immutable ledger</h3><p>Changes are appended, never overwritten</p></div><span className="chip chip--soft">{ledger.length} entries</span></div>
+            {ledger.length ? (
+              <div className="ledger-list">
+                {ledger.slice(0, 10).map((entry) => (
+                  <div className="ledger-row" key={entry.id}>
+                    <span className={`ledger-row__sign ledger-row__sign--${entry.direction}`}>{entry.direction === 'credit' ? '+' : '−'}</span>
+                    <div className="person-row__name"><strong>{entry.member_name}</strong><small>{entry.description}{entry.reverses_entry_id ? ' · reversal' : ''}</small></div>
+                    <span className={entry.direction === 'credit' ? 'positive' : 'negative'}>{money(entry.amount, { currency: group.currency })}</span>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="empty-state empty-state--small">No ledger entries yet.</div>}
+          </section>
+
+          {settlements.length > 0 && (
+            <section className="card">
+              <div className="card__head"><div><h3>Recent payments</h3><p>Already settled</p></div></div>
+              <div className="mini-list">
+                {settlements.slice(0, 5).map((item) => (
+                  <div className="mini-row" key={item.id}>
+                    <span>{item.from_name} <ArrowRight size={13} /> {item.to_name}</span>
+                    <strong>{money(item.amount, { currency: group.currency })}</strong>
+                    <button type="button" className="icon-button icon-button--danger" onClick={() => reverseSettlement(item)} title="Reverse payment" aria-label="Reverse payment"><RotateCcw size={14} /></button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </aside>
+      </div>
+
+      {expenseOpen && <ExpenseModal group={{ ...group, members }} onClose={() => setExpenseOpen(false)} onCreated={load} />}
+      {recurringOpen && <RecurringModal group={{ ...group, members }} onClose={() => setRecurringOpen(false)} onCreated={load} />}
+      {settlement !== undefined && <SettleModal group={{ ...group, members }} suggestion={settlement} onClose={() => setSettlement(undefined)} onCreated={load} />}
+    </div>
+  );
+}

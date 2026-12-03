@@ -1,0 +1,265 @@
+import { randomInt } from 'node:crypto';
+import { Router } from 'express';
+import { getDb, plain } from '../db/index.js';
+import { authRequired } from '../middleware/auth.js';
+import { workspaceContext } from '../middleware/workspace.js';
+import { conflict, forbidden, notFound } from '../utils/errors.js';
+import { email, oneOf, str } from '../utils/validate.js';
+import {
+  canManageGroup,
+  getGroupData,
+  getGroupForUser,
+  getMembers,
+  getSettlements,
+  transaction,
+} from './helpers.js';
+import { balancesWithMembers } from '../services/balances.js';
+import { getLedger } from '../services/ledger.js';
+import { recordAudit } from '../services/audit.js';
+import { notifyUser } from '../services/notifications.js';
+import { getIdempotentResponse, getIdempotencyKey, storeIdempotentResponse } from '../services/idempotency.js';
+import { paginate } from '../utils/pagination.js';
+import { CURRENCY_CODES } from '../utils/currencies.js';
+
+const router = Router();
+router.use(authRequired, workspaceContext);
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function inviteCode() {
+  return Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
+}
+
+router.get('/', (req, res) => {
+  const db = getDb();
+  const groups = db
+    .prepare(
+      `SELECT g.*, m.id AS my_member_id,
+              (SELECT COUNT(*) FROM members WHERE group_id = g.id) AS member_count,
+              (SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE group_id = g.id AND reversed_at IS NULL) AS total_spent
+       FROM groups g
+       JOIN members m ON m.group_id = g.id AND m.user_id = ?
+       WHERE g.workspace_id = ?
+       ORDER BY g.created_at DESC, g.id DESC`,
+    )
+    .all(req.user.id, req.workspace.id)
+    .map(plain)
+    .map((group) => {
+      const data = getGroupData(group.id);
+      return {
+        ...group,
+        my_balance: data.balances.get(group.my_member_id) || 0,
+        category_count: data.stats.by_category.length,
+        members: data.members,
+      };
+    });
+
+  const { items, pagination } = paginate(groups, req.query);
+  res.json({ groups: items, pagination });
+});
+
+router.post('/', (req, res) => {
+  if (req.workspace.role === 'viewer') throw forbidden('Viewers cannot create groups');
+  const name = str(req.body?.name, 'Group name', { min: 2, max: 80 });
+  const description = str(req.body?.description, 'Description', { max: 240, optional: true });
+  const currency = oneOf(req.body?.currency || 'INR', CURRENCY_CODES, 'Currency');
+  const db = getDb();
+
+  const idempotencyKey = getIdempotencyKey(req);
+  const cached = getIdempotentResponse(db, req.workspace.id, idempotencyKey, 'groups:create');
+  if (cached) return res.status(cached.status).json(cached.body);
+
+  const group = transaction(() => {
+    const result = db
+      .prepare('INSERT INTO groups (name, description, owner_id, invite_code, workspace_id, currency) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(name, description, req.user.id, inviteCode(), req.workspace.id, currency);
+    const id = Number(result.lastInsertRowid);
+    db.prepare('INSERT INTO members (group_id, user_id, name, email) VALUES (?, ?, ?, ?)').run(id, req.user.id, req.user.name, req.user.email);
+    recordAudit(db, {
+      workspaceId: req.workspace.id,
+      userId: req.user.id,
+      action: 'group.created',
+      targetType: 'group',
+      targetId: id,
+      metadata: { name, currency },
+      ipAddress: req.ip,
+    });
+    const created = plain(db.prepare('SELECT * FROM groups WHERE id = ?').get(id));
+    const body = { group: { ...created, my_member_id: getMembers(created.id).find((m) => m.user_id === req.user.id)?.id } };
+    storeIdempotentResponse(db, req.workspace.id, idempotencyKey, 'groups:create', 201, body);
+    return body;
+  });
+
+  res.status(201).json(group);
+});
+
+router.post('/join', (req, res) => {
+  const code = str(req.body?.code, 'Invite code', { min: 4, max: 12 }).toUpperCase();
+  const db = getDb();
+  const group = plain(db.prepare('SELECT * FROM groups WHERE invite_code = ?').get(code));
+  if (!group) throw notFound('No group found with that invite code');
+
+  const targetWorkspace = plain(db.prepare('SELECT * FROM workspaces WHERE id = ?').get(group.workspace_id));
+  if (!targetWorkspace) throw notFound('The group’s workspace no longer exists');
+
+  const joined = transaction(() => {
+    const existingMembership = db
+      .prepare('SELECT id FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+      .get(group.workspace_id, req.user.id);
+    if (!existingMembership) {
+      db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?)').run(group.workspace_id, req.user.id, 'member');
+      recordAudit(db, {
+        workspaceId: group.workspace_id,
+        userId: req.user.id,
+        action: 'workspace.joined',
+        targetType: 'workspace',
+        targetId: group.workspace_id,
+        metadata: { via: 'group_invite', code },
+        ipAddress: req.ip,
+      });
+    }
+
+    const existingMember = db
+      .prepare('SELECT id FROM members WHERE group_id = ? AND user_id = ?')
+      .get(group.id, req.user.id);
+    if (!existingMember) {
+      db.prepare('INSERT INTO members (group_id, user_id, name, email) VALUES (?, ?, ?, ?)').run(group.id, req.user.id, req.user.name, req.user.email);
+      recordAudit(db, {
+        workspaceId: group.workspace_id,
+        userId: req.user.id,
+        action: 'group.joined',
+        targetType: 'group',
+        targetId: group.id,
+        ipAddress: req.ip,
+      });
+    }
+
+    return plain(db.prepare('SELECT * FROM groups WHERE id = ?').get(group.id));
+  });
+
+  res.json({
+    group: { ...joined, my_member_id: getMembers(group.id).find((m) => m.user_id === req.user.id)?.id },
+    workspace_id: group.workspace_id,
+  });
+});
+
+router.get('/:id', (req, res) => {
+  const groupId = Number(req.params.id);
+  const group = getGroupForUser(groupId, req);
+  res.json({ group, ...getGroupData(groupId) });
+});
+
+router.post('/:id/members', (req, res) => {
+  const groupId = Number(req.params.id);
+  const group = getGroupForUser(groupId, req);
+  if (!canManageGroup(group, req)) throw forbidden('You cannot add members to this group');
+
+  const name = str(req.body?.name, 'Member name', { min: 2, max: 60 });
+  const mail = email(req.body?.email, { optional: true });
+  const db = getDb();
+
+  const linkedUser = mail ? plain(db.prepare('SELECT id, name, email FROM users WHERE email = ?').get(mail)) : null;
+
+  const member = transaction(() => {
+    if (mail) {
+      const clash = db.prepare('SELECT id FROM members WHERE group_id = ? AND email = ?').get(groupId, mail);
+      if (clash) throw conflict('This person is already in the group');
+    }
+    if (linkedUser) {
+      const clash = db.prepare('SELECT id FROM members WHERE group_id = ? AND user_id = ?').get(groupId, linkedUser.id);
+      if (clash) throw conflict('This person is already in the group');
+    }
+
+    const alreadyInWorkspace = linkedUser
+      ? db.prepare('SELECT id FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(req.workspace.id, linkedUser.id)
+      : null;
+    if (linkedUser && !alreadyInWorkspace) {
+      db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?)').run(req.workspace.id, linkedUser.id, 'member');
+    }
+    const result = db
+      .prepare('INSERT INTO members (group_id, user_id, name, email) VALUES (?, ?, ?, ?)')
+      .run(groupId, linkedUser?.id || null, linkedUser?.name || name, mail);
+    const id = Number(result.lastInsertRowid);
+    recordAudit(db, {
+      workspaceId: req.workspace.id,
+      userId: req.user.id,
+      action: 'group.member_added',
+      targetType: 'member',
+      targetId: id,
+      metadata: { group_id: groupId, name: linkedUser?.name || name },
+      ipAddress: req.ip,
+    });
+    if (linkedUser) {
+      notifyUser(db, {
+        workspaceId: req.workspace.id,
+        userId: linkedUser.id,
+        type: 'group_invite',
+        title: `You were added to ${group.name}`,
+        body: `${req.user.name} added you as a group member.`,
+        data: { group_id: groupId },
+      });
+    }
+    return plain(db.prepare('SELECT id, group_id, user_id, name, email FROM members WHERE id = ?').get(id));
+  });
+
+  res.status(201).json({ member });
+});
+
+router.delete('/:id', (req, res) => {
+  const group = getGroupForUser(Number(req.params.id), req);
+  if (!canManageGroup(group, req)) throw forbidden('Only the group owner or a workspace admin can delete this group');
+
+  transaction((db) => {
+    recordAudit(db, {
+      workspaceId: req.workspace.id,
+      userId: req.user.id,
+      action: 'group.deleted',
+      targetType: 'group',
+      targetId: group.id,
+      metadata: { name: group.name },
+      ipAddress: req.ip,
+    });
+    db.prepare('DELETE FROM groups WHERE id = ?').run(group.id);
+  });
+
+  res.json({ success: true });
+});
+
+router.get('/:id/balances', (req, res) => {
+  const groupId = Number(req.params.id);
+  const group = getGroupForUser(groupId, req);
+  const data = getGroupData(groupId);
+  res.json({ balances: balancesWithMembers(data.members, data.balances), my_member_id: group.my_member_id });
+});
+
+router.get('/:id/suggestions', (req, res) => {
+  const groupId = Number(req.params.id);
+  getGroupForUser(groupId, req);
+  res.json({ suggestions: getGroupData(groupId).suggestions });
+});
+
+router.get('/:id/settlements', (req, res) => {
+  const groupId = Number(req.params.id);
+  getGroupForUser(groupId, req);
+  const { items, pagination } = paginate(getSettlements(groupId), req.query);
+  res.json({ settlements: items, pagination });
+});
+
+router.get('/:id/stats', (req, res) => {
+  const groupId = Number(req.params.id);
+  getGroupForUser(groupId, req);
+  res.json({ stats: getGroupData(groupId).stats });
+});
+
+router.get('/:id/ledger', (req, res) => {
+  const groupId = Number(req.params.id);
+  getGroupForUser(groupId, req);
+  const entries = getLedger(getDb(), groupId, 200);
+  const { items, pagination } = paginate(entries, req.query);
+  res.json({
+    ledger: items,
+    pagination,
+    reversal_count: entries.filter((entry) => entry.reverses_entry_id).length,
+  });
+});
+
+export default router;

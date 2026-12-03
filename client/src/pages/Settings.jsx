@@ -1,0 +1,463 @@
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { ArrowRight, Bell, Check, Copy, History, Mail, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { api } from '../lib/api.js';
+import { dateLabel } from '../lib/format.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useWorkspace } from '../context/WorkspaceContext.jsx';
+import { useToast } from '../context/ToastContext.jsx';
+import Avatar from '../components/Avatar.jsx';
+
+const TABS = [
+  { id: 'team', label: 'Team', icon: UsersRound },
+  { id: 'invitations', label: 'Invitations', icon: Mail },
+  { id: 'audit', label: 'Audit log', icon: History },
+  { id: 'security', label: 'Security', icon: ShieldCheck },
+  { id: 'notifications', label: 'Notifications', icon: Bell },
+];
+
+export default function Settings() {
+  const { user } = useAuth();
+  const { workspace, can, refresh } = useWorkspace();
+  const toast = useToast();
+  const [params, setParams] = useSearchParams();
+  const tab = TABS.some((item) => item.id === params.get('tab')) ? params.get('tab') : 'team';
+
+  const [members, setMembers] = useState([]);
+  const [invitations, setInvitations] = useState([]);
+  const [outbox, setOutbox] = useState([]);
+  const [audit, setAudit] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState('member');
+  const [inviteLink, setInviteLink] = useState('');
+  const [workspaceName, setWorkspaceName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [sectionError, setSectionError] = useState('');
+  const [security, setSecurity] = useState(null);
+  const [twoFactorSetup, setTwoFactorSetup] = useState(null);
+  const [enableCode, setEnableCode] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState([]);
+  const [disablePassword, setDisablePassword] = useState('');
+  const [disableCode, setDisableCode] = useState('');
+
+  useEffect(() => setWorkspaceName(workspace?.name || ''), [workspace?.name]);
+
+  useEffect(() => {
+    setSectionError('');
+    if (tab === 'team') {
+      api('/workspace/members').then((result) => setMembers(result.members)).catch((error) => setSectionError(error.message));
+    }
+    if (tab === 'invitations') {
+      api('/workspace/invitations')
+        .then((result) => setInvitations(result.invitations))
+        .catch((error) => setSectionError(error.message));
+      api('/workspace/outbox').then((result) => setOutbox(result.outbox)).catch(() => {});
+    }
+    if (tab === 'audit') {
+      api('/workspace/audit?limit=100').then((result) => setAudit(result.events)).catch((error) => setSectionError(error.message));
+    }
+    if (tab === 'security') {
+      api('/auth/2fa/status').then(setSecurity).catch((error) => setSectionError(error.message));
+    }
+    if (tab === 'notifications') {
+      api('/notifications?limit=100')
+        .then((result) => setNotifications(result.notifications))
+        .catch((error) => setSectionError(error.message));
+    }
+  }, [tab, workspace?.id]);
+
+  async function renameWorkspace(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await api('/workspace', { method: 'PATCH', body: { name: workspaceName.trim() } });
+      await refresh();
+      toast('Workspace renamed');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendInvite(event) {
+    event.preventDefault();
+    setBusy(true);
+    setSectionError('');
+    try {
+      const result = await api('/workspace/invitations', { method: 'POST', body: { email: inviteEmail.trim(), role: inviteRole } });
+      setInviteLink(`${window.location.origin}/register?invite=${result.invitation.token}`);
+      setInviteEmail('');
+      const list = await api('/workspace/invitations');
+      setInvitations(list.invitations);
+      toast('Invitation created');
+    } catch (error) {
+      setSectionError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy(value, label = 'Copied') {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast(label);
+    } catch {
+      toast('Copy the text manually', 'error');
+    }
+  }
+
+  async function updateRole(userId, role) {
+    try {
+      await api(`/workspace/members/${userId}`, { method: 'PATCH', body: { role } });
+      setMembers((current) => current.map((member) => (member.user_id === userId ? { ...member, role } : member)));
+      toast('Role updated');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
+  async function removeMember(userId) {
+    if (!window.confirm('Remove this person from the workspace?')) return;
+    try {
+      await api(`/workspace/members/${userId}`, { method: 'DELETE' });
+      setMembers((current) => current.filter((member) => member.user_id !== userId));
+      toast('Member removed');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
+  async function markAllRead() {
+    try {
+      await api('/notifications/read-all', { method: 'PATCH' });
+      setNotifications((current) => current.map((item) => ({ ...item, read_at: new Date().toISOString() })));
+      await refresh();
+      toast('All notifications marked as read');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
+  async function markRead(id) {
+    try {
+      await api(`/notifications/${id}/read`, { method: 'PATCH' });
+      setNotifications((current) => current.map((item) => (item.id === id ? { ...item, read_at: new Date().toISOString() } : item)));
+      await refresh();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
+  async function processOutboxQueue() {
+    setBusy(true);
+    try {
+      const result = await api('/workspace/outbox/process', { method: 'POST', body: { limit: 50 } });
+      const list = await api('/workspace/outbox');
+      setOutbox(list.outbox);
+      toast(`${result.delivery.sent} email${result.delivery.sent === 1 ? '' : 's'} delivered`);
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendDigestNow() {
+    setBusy(true);
+    try {
+      const result = await api('/workspace/digest/run', { method: 'POST', body: { force: true } });
+      const list = await api('/workspace/outbox');
+      setOutbox(list.outbox);
+      toast(result.digest.queued ? `${result.digest.queued} digest email${result.digest.queued === 1 ? '' : 's'} queued` : 'No unread notifications to digest');
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startTwoFactor() {
+    setBusy(true);
+    setSectionError('');
+    try {
+      const result = await api('/auth/2fa/setup', { method: 'POST' });
+      setTwoFactorSetup(result);
+      setRecoveryCodes([]);
+    } catch (error) {
+      setSectionError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function enableTwoFactor(event) {
+    event.preventDefault();
+    setBusy(true);
+    setSectionError('');
+    try {
+      const result = await api('/auth/2fa/enable', { method: 'POST', body: { code: enableCode.trim() } });
+      setRecoveryCodes(result.recovery_codes);
+      setTwoFactorSetup(null);
+      setEnableCode('');
+      setSecurity(await api('/auth/2fa/status'));
+      toast('Two-factor authentication enabled');
+    } catch (error) {
+      setSectionError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disableTwoFactor(event) {
+    event.preventDefault();
+    setBusy(true);
+    setSectionError('');
+    try {
+      await api('/auth/2fa/disable', {
+        method: 'POST',
+        body: { password: disablePassword, code: disableCode.trim() },
+      });
+      setDisablePassword('');
+      setDisableCode('');
+      setRecoveryCodes([]);
+      setSecurity(await api('/auth/2fa/status'));
+      toast('Two-factor authentication disabled');
+    } catch (error) {
+      setSectionError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function regenerateRecoveryCodes(event) {
+    event.preventDefault();
+    setBusy(true);
+    setSectionError('');
+    try {
+      const result = await api('/auth/2fa/recovery-codes', {
+        method: 'POST',
+        body: { password: disablePassword, code: disableCode.trim() },
+      });
+      setRecoveryCodes(result.recovery_codes);
+      setDisablePassword('');
+      setDisableCode('');
+      setSecurity(await api('/auth/2fa/status'));
+      toast('New recovery codes generated');
+    } catch (error) {
+      setSectionError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="page-stack">
+      <div className="section-head">
+        <div>
+          <h2>{workspace?.name || 'Workspace'} settings</h2>
+          <p>People, access and security for this workspace.</p>
+        </div>
+        <span className="chip chip--soft"><ShieldCheck size={14} /> {workspace?.role || 'member'} access</span>
+      </div>
+
+      <div className="tab-bar">
+        {TABS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              type="button"
+              key={item.id}
+              className={tab === item.id ? 'tab tab--active' : 'tab'}
+              onClick={() => setParams({ tab: item.id })}
+            >
+              <Icon size={16} /> {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {sectionError && <div className="form-error">{sectionError}</div>}
+
+      {tab === 'team' && (
+        <>
+        <section className="card">
+          <div className="card__head"><div><h3>Workspace details</h3><p>Owners and admins can rename the workspace.</p></div></div>
+          <form className="inline-form" onSubmit={renameWorkspace}>
+            <label className="field"><span>Name</span><input value={workspaceName} onChange={(event) => setWorkspaceName(event.target.value)} maxLength={80} /></label>
+            <label className="field"><span>Slug</span><input value={workspace?.slug || ''} disabled /></label>
+            <button type="submit" className="button button--primary" disabled={busy || !can('owner', 'admin')}>Save</button>
+          </form>
+        </section>
+        <section className="card">
+          <div className="card__head"><div><h3>Workspace team</h3><p>Roles control what each person can do.</p></div><span className="chip chip--soft">{members.length} member{members.length === 1 ? '' : 's'}</span></div>
+          <div className="member-table">
+            {members.map((member) => (
+              <div className="member-table__row" key={member.user_id}>
+                <Avatar name={member.name} size="sm" />
+                <div className="person-row__name"><strong>{member.name} {member.user_id === user?.id && <span className="you-tag">you</span>}</strong><small>{member.email}</small></div>
+                {member.role === 'owner' ? (
+                  <span className="chip chip--soft">owner</span>
+                ) : (
+                  <select value={member.role} disabled={!can('owner')} onChange={(event) => updateRole(member.user_id, event.target.value)}>
+                    <option value="admin">admin</option>
+                    <option value="member">member</option>
+                    <option value="viewer">viewer</option>
+                  </select>
+                )}
+                {can('owner') && member.user_id !== user?.id && (
+                  <button type="button" className="icon-button icon-button--danger" onClick={() => removeMember(member.user_id)} title="Remove member"><Trash2 size={16} /></button>
+                )}
+              </div>
+            ))}
+          </div>
+          {members.length === 0 && <div className="empty-state empty-state--small">No team members yet.</div>}
+        </section>
+        </>
+      )}
+
+      {tab === 'invitations' && (
+        <>
+          {can('owner', 'admin') ? (
+            <section className="card">
+              <div className="card__head"><div><h3>Invite a teammate</h3><p>They'll join with the role you choose. Invitation emails are delivered through the outbox.</p></div></div>
+              <form className="inline-form" onSubmit={sendInvite}>
+                <label className="field"><span>Email</span><input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} placeholder="teammate@example.com" required /></label>
+                <label className="field"><span>Role</span><select value={inviteRole} onChange={(event) => setInviteRole(event.target.value)}><option value="member">member</option><option value="admin">admin</option><option value="viewer">viewer</option></select></label>
+                <button type="submit" className="button button--primary" disabled={busy}><UserPlus size={17} /> Invite</button>
+              </form>
+              {inviteLink && (
+                <div className="invite-link">
+                  <span>{inviteLink}</span>
+                  <button type="button" className="button button--tiny button--ghost" onClick={() => copy(inviteLink, 'Invite link copied')}><Copy size={14} /> Copy</button>
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          <section className="card">
+            <div className="card__head"><div><h3>Pending invitations</h3><p>Links expire after seven days.</p></div></div>
+            {invitations.length ? (
+              <div className="mini-list">
+                {invitations.map((invitation) => (
+                  <div className="mini-row" key={invitation.id}>
+                    <span><Mail size={14} /> {invitation.email} · {invitation.role}</span>
+                    <button type="button" className="button button--tiny button--ghost" onClick={() => copy(`${window.location.origin}/register?invite=${invitation.token}`, 'Invite link copied')}><Copy size={14} /> Copy link</button>
+                  </div>
+                ))}
+              </div>
+            ) : <div className="empty-state empty-state--small">No pending invitations.</div>}
+          </section>
+
+          {outbox.length > 0 && (
+            <section className="card">
+              <div className="card__head">
+                <div><h3>Notification outbox</h3><p>Queued emails are delivered by the background worker.</p></div>
+                <div className="inline-actions">
+                  <button type="button" className="button button--tiny button--ghost" disabled={busy} onClick={sendDigestNow}>Send weekly digest</button>
+                  <button type="button" className="button button--tiny button--primary" disabled={busy} onClick={processOutboxQueue}>Deliver queued email</button>
+                </div>
+              </div>
+              <div className="mini-list">
+                {outbox.slice(0, 8).map((item) => <div className="mini-row" key={item.id}><span>{item.subject}</span><span className="chip chip--soft">{item.status}</span></div>)}
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {tab === 'security' && (
+        <>
+          <section className="card">
+            <div className="card__head">
+              <div><h3>Two-factor authentication</h3><p>Protect your account with an authenticator app plus one-time recovery codes.</p></div>
+              <span className="chip chip--soft">{security?.enabled ? 'Enabled' : 'Not enabled'}</span>
+            </div>
+
+            {recoveryCodes.length > 0 ? (
+              <div className="form">
+                <div className="invite-notice">Save these recovery codes somewhere safe. Each code can be used once.</div>
+                <div className="recovery-grid">
+                  {recoveryCodes.map((code) => <code key={code}>{code}</code>)}
+                </div>
+                <div className="form-actions">
+                  <button type="button" className="button button--ghost" onClick={() => copy(recoveryCodes.join('\n'), 'Recovery codes copied')}><Copy size={15} /> Copy all</button>
+                  <button type="button" className="button button--primary" onClick={() => setRecoveryCodes([])}>I saved them</button>
+                </div>
+              </div>
+            ) : security?.enabled ? (
+              <div className="form">
+                <p className="hint"><ShieldCheck size={14} /> Enabled {security.enabled_at ? `on ${dateLabel(security.enabled_at.slice(0, 10))}` : ''} · {security.recovery_codes_remaining} recovery code{security.recovery_codes_remaining === 1 ? '' : 's'} remaining.</p>
+                <form className="inline-form" onSubmit={disableTwoFactor}>
+                  <label className="field"><span>Password</span><input type="password" value={disablePassword} onChange={(event) => setDisablePassword(event.target.value)} required /></label>
+                  <label className="field"><span>Authenticator or recovery code</span><input value={disableCode} onChange={(event) => setDisableCode(event.target.value)} placeholder="123456" inputMode="numeric" required /></label>
+                  <button type="submit" className="button button--ghost" disabled={busy}>Disable 2FA</button>
+                  <button type="button" className="button button--ghost" disabled={busy} onClick={regenerateRecoveryCodes}>New recovery codes</button>
+                </form>
+              </div>
+            ) : twoFactorSetup ? (
+              <form className="form" onSubmit={enableTwoFactor}>
+                <div className="invite-notice">
+                  Add this secret to your authenticator app, then enter the current 6-digit code.
+                </div>
+                <label className="field"><span>Setup secret</span><input value={twoFactorSetup.secret} readOnly onFocus={(event) => event.target.select()} /></label>
+                <div className="inline-actions">
+                  <button type="button" className="button button--tiny button--ghost" onClick={() => copy(twoFactorSetup.secret, 'Setup secret copied')}><Copy size={14} /> Copy secret</button>
+                  <button type="button" className="button button--tiny button--ghost" onClick={() => copy(twoFactorSetup.otpauth_url, 'Authenticator link copied')}><Copy size={14} /> Copy authenticator link</button>
+                </div>
+                <label className="field"><span>Code from your app</span><input value={enableCode} onChange={(event) => setEnableCode(event.target.value)} placeholder="123456" inputMode="numeric" maxLength={6} required autoFocus /></label>
+                <div className="form-actions">
+                  <button type="button" className="button button--ghost" onClick={() => setTwoFactorSetup(null)}>Cancel</button>
+                  <button type="submit" className="button button--primary" disabled={busy}>Enable 2FA</button>
+                </div>
+              </form>
+            ) : (
+              <div className="form">
+                <p className="muted">Use any TOTP authenticator app. You will also get single-use recovery codes.</p>
+                <button type="button" className="button button--primary" disabled={busy || Boolean(security?.enabled)} onClick={startTwoFactor}>
+                  <ShieldCheck size={16} /> Set up two-factor authentication
+                </button>
+              </div>
+            )}
+          </section>
+        </>
+      )}
+
+      {tab === 'audit' && (
+        <section className="card">
+          <div className="card__head"><div><h3>Audit log</h3><p>An append-only record of important workspace actions.</p></div><History size={18} className="muted" /></div>
+          {audit.length ? (
+            <div className="audit-list">
+              {audit.map((event) => (
+                <div className="audit-row" key={event.id}>
+                  <span className="audit-row__icon"><History size={15} /></span>
+                  <div><strong>{event.action.replace(/\./g, ' ')}</strong><small>{event.actor_name || 'System'} · {event.target_type} #{event.target_id || '—'}</small></div>
+                  <time>{dateLabel(event.created_at?.slice(0, 10))}</time>
+                </div>
+              ))}
+            </div>
+          ) : <div className="empty-state empty-state--small">No audit events for this workspace yet.</div>}
+        </section>
+      )}
+
+      {tab === 'notifications' && (
+        <section className="card">
+          <div className="card__head"><div><h3>Notifications</h3><p>In-app alerts from group activity.</p></div><button type="button" className="button button--tiny button--ghost" onClick={markAllRead}><Check size={14} /> Mark all read</button></div>
+          {notifications.length ? (
+            <div className="audit-list">
+              {notifications.map((item) => (
+                <div className={item.read_at ? 'audit-row' : 'audit-row audit-row--unread'} key={item.id}>
+                  <span className="audit-row__icon"><Bell size={15} /></span>
+                  <div><strong>{item.title}</strong><small>{item.body}</small></div>
+                  {!item.read_at && <button type="button" className="button button--tiny button--ghost" onClick={() => markRead(item.id)}>Mark read</button>}
+                </div>
+              ))}
+            </div>
+          ) : <div className="empty-state empty-state--small">You're all caught up. 🎉</div>}
+          <p className="hint" style={{ marginTop: 16 }}><ArrowRight size={13} /> Notifications also create rows in the outbox for delivery and weekly digests.</p>
+        </section>
+      )}
+    </div>
+  );
+}

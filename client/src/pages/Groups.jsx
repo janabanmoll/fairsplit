@@ -1,0 +1,158 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowRight, Plus, Ticket, UsersRound } from 'lucide-react';
+import { api } from '../lib/api.js';
+import { CURRENCIES, money } from '../lib/format.js';
+import { useToast } from '../context/ToastContext.jsx';
+import Modal from '../components/Modal.jsx';
+import { AvatarStack } from '../components/Avatar.jsx';
+
+function groupIcon(name = '') {
+  const text = name.toLowerCase();
+  if (/trip|goa|travel|holiday/.test(text)) return '🧳';
+  if (/home|house|flat|room/.test(text)) return '🏠';
+  if (/food|dinner|lunch/.test(text)) return '🍽️';
+  return '💸';
+}
+
+export default function Groups() {
+  const toast = useToast();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [groups, setGroups] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [joining, setJoining] = useState(false);
+
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [currency, setCurrency] = useState('INR');
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  useEffect(() => {
+    api('/groups')
+      .then((data) => setGroups(data.groups))
+      .catch((requestError) => setError(requestError.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    if (searchParams.get('new') === '1') setCreating(true);
+  }, [searchParams]);
+
+  function closeCreate() {
+    setCreating(false);
+    if (searchParams.has('new')) setSearchParams({}, { replace: true });
+  }
+
+  async function createGroup(event) {
+    event.preventDefault();
+    setFormError('');
+    setBusy(true);
+    try {
+      const data = await api('/groups', {
+        method: 'POST',
+        idempotencyKey: crypto.randomUUID(),
+        body: { name, description, currency },
+      });
+      toast('Group created — invite your people!');
+      closeCreate();
+      navigate(`/groups/${data.group.id}`);
+    } catch (requestError) {
+      setFormError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function joinGroup(event) {
+    event.preventDefault();
+    setFormError('');
+    setBusy(true);
+    try {
+      const data = await api('/groups/join', { method: 'POST', body: { code } });
+      toast('You joined the group');
+      setJoining(false);
+      navigate(`/groups/${data.group.id}`);
+    } catch (requestError) {
+      setFormError(requestError.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="page-stack">
+      <div className="section-head">
+        <div><h2>Your groups</h2><p>Every trip, household or project that shares costs.</p></div>
+        <div className="section-head__actions">
+          <button type="button" className="button button--ghost" onClick={() => { setFormError(''); setJoining(true); }}><Ticket size={17} /> Join with code</button>
+          <button type="button" className="button button--primary" onClick={() => { setFormError(''); setCreating(true); }}><Plus size={17} /> New group</button>
+        </div>
+      </div>
+
+      {error && <div className="empty-state"><h3>Couldn't load groups</h3><p>{error}</p></div>}
+      {loading && <div className="group-grid"><div className="skeleton skeleton--card" /><div className="skeleton skeleton--card" /><div className="skeleton skeleton--card" /></div>}
+      {!loading && !error && groups.length === 0 && (
+        <div className="empty-state">
+          <span className="empty-state__icon">🧳</span>
+          <h3>No groups yet</h3>
+          <p>Create a group for a trip, a flat, or anything you share with friends.</p>
+          <button type="button" className="button button--primary" onClick={() => setCreating(true)}><Plus size={17} /> Create your first group</button>
+        </div>
+      )}
+
+      <div className="group-grid">
+        {groups.map((group) => (
+          <Link to={`/groups/${group.id}`} className="group-card" key={group.id}>
+            <div className="group-card__top">
+              <span className="group-card__icon">{groupIcon(group.name)}</span>
+              <span className="chip chip--soft">{group.currency}</span>
+            </div>
+            <h3>{group.name}</h3>
+            <p>{group.description || 'Shared expenses live here.'}</p>
+            <div className="group-card__members">
+              <AvatarStack members={group.members} />
+              <span><UsersRound size={14} /> {group.member_count} member{group.member_count === 1 ? '' : 's'}</span>
+            </div>
+            <div className="group-card__stats">
+              <div><span>Total spent</span><strong>{money(group.total_spent, { currency: group.currency })}</strong></div>
+              <div><span>Your balance</span><strong className={group.my_balance >= 0 ? 'positive' : 'negative'}>{group.my_balance >= 0 ? '+' : '−'}{money(Math.abs(group.my_balance), { currency: group.currency })}</strong></div>
+            </div>
+            <div className="group-card__footer">Open group <ArrowRight size={16} /><span className="group-card__invite">{group.invite_code}</span></div>
+          </Link>
+        ))}
+      </div>
+
+      {creating && (
+        <Modal title="Create a group" subtitle="Give it a name, then invite your people with the code." onClose={closeCreate} width={480}>
+          <form className="form" onSubmit={createGroup}>
+            <label className="field"><span>Group name</span><input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="Goa Trip 2026" maxLength={80} /></label>
+            <label className="field"><span>Description <em>(optional)</em></span><input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="A week of sun, sand and seafood" maxLength={240} /></label>
+            <label className="field">
+              <span>Group currency <em>(used for all group amounts)</em></span>
+              <select value={currency} onChange={(event) => setCurrency(event.target.value)}>
+                {CURRENCIES.map((item) => <option key={item.code} value={item.code}>{item.code} — {item.name}</option>)}
+              </select>
+            </label>
+            {formError && <div className="form-error">{formError}</div>}
+            <div className="form-actions"><button type="button" className="button button--ghost" onClick={closeCreate}>Cancel</button><button type="submit" className="button button--primary" disabled={busy}><Plus size={17} /> Create group</button></div>
+          </form>
+        </Modal>
+      )}
+
+      {joining && (
+        <Modal title="Join a group" subtitle="Enter the 6-character code a friend shared with you." onClose={() => setJoining(false)} width={460}>
+          <form className="form" onSubmit={joinGroup}>
+            <label className="field"><span>Invite code</span><input autoFocus value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} placeholder="GOA202" maxLength={12} className="code-input" /></label>
+            {formError && <div className="form-error">{formError}</div>}
+            <div className="form-actions"><button type="button" className="button button--ghost" onClick={() => setJoining(false)}>Cancel</button><button type="submit" className="button button--primary" disabled={busy}>Join group <ArrowRight size={17} /></button></div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

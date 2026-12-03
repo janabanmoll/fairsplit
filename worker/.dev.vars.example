@@ -1,0 +1,6 @@
+JWT_SECRET=
+JOBS_TOKEN=
+RESEND_API_KEY=
+EMAIL_FROM=FairSplit <onboarding@your-domain.example>
+APP_URL=http://localhost:5173
+DEV_EMAIL_MODE=console
