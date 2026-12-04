@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Plus, Ticket, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { CURRENCIES, money } from '../lib/format.js';
+import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import Modal from '../components/Modal.jsx';
 import { AvatarStack } from '../components/Avatar.jsx';
@@ -18,6 +19,7 @@ function groupIcon(name = '') {
 export default function Groups() {
   const toast = useToast();
   const navigate = useNavigate();
+  const { select } = useWorkspace();
   const [searchParams, setSearchParams] = useSearchParams();
   const [groups, setGroups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -74,6 +76,7 @@ export default function Groups() {
     setBusy(true);
     try {
       const data = await api('/groups/join', { method: 'POST', body: { code } });
+      await select(data.workspace_id);
       toast('You joined the group');
       setJoining(false);
       navigate(`/groups/${data.group.id}`);
@@ -147,7 +150,7 @@ export default function Groups() {
       {joining && (
         <Modal title="Join a group" subtitle="Enter the 6-character code a friend shared with you." onClose={() => setJoining(false)} width={460}>
           <form className="form" onSubmit={joinGroup}>
-            <label className="field"><span>Invite code</span><input autoFocus value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} placeholder="GOA202" maxLength={12} className="code-input" /></label>
+            <label className="field"><span>Invite code</span><input autoFocus required minLength={6} value={code} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6))} placeholder="GOA202" maxLength={6} autoComplete="off" className="code-input" /></label>
             {formError && <div className="form-error">{formError}</div>}
             <div className="form-actions"><button type="button" className="button button--ghost" onClick={() => setJoining(false)}>Cancel</button><button type="submit" className="button button--primary" disabled={busy}>Join group <ArrowRight size={17} /></button></div>
           </form>

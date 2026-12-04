@@ -1,13 +1,34 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles, UserRound, Wallet } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api, setWorkspaceId } from '../lib/api.js';
 import { useToast } from '../context/ToastContext.jsx';
 
+let googleIdentityScriptPromise;
+
+function loadGoogleIdentity() {
+  if (window.google?.accounts?.id) return Promise.resolve(window.google);
+  if (!googleIdentityScriptPromise) {
+    googleIdentityScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.defer = true;
+      script.onload = () => resolve(window.google);
+      script.onerror = () => {
+        googleIdentityScriptPromise = null;
+        reject(new Error('Google sign-in could not be loaded. Please try again.'));
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return googleIdentityScriptPromise;
+}
+
 export default function Auth({ mode }) {
   const isLogin = mode === 'login';
-  const { login, register } = useAuth();
+  const { login, loginWithGoogle, register } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
@@ -23,6 +44,71 @@ export default function Auth({ mode }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [googleCredential, setGoogleCredential] = useState('');
+  const googleButtonRef = useRef(null);
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+
+  useEffect(() => {
+    if (!googleClientId || googleCredential) return undefined;
+    let active = true;
+
+    loadGoogleIdentity()
+      .then((google) => {
+        if (!active || !googleButtonRef.current) return;
+        google.accounts.id.initialize({
+          client_id: googleClientId,
+          callback: async ({ credential }) => {
+            if (!credential) {
+              setError('Google did not return a sign-in credential. Please try again.');
+              return;
+            }
+            setBusy(true);
+            setError('');
+            try {
+              await loginWithGoogle(credential);
+              await finishAuthentication(isLogin ? 'Welcome back!' : 'Your account is ready');
+            } catch (requestError) {
+              if (requestError.code === 'totp_required') {
+                setGoogleCredential(credential);
+                setNeedsTotp(true);
+                setNotice('Enter the 6-digit code from your authenticator app, or a recovery code.');
+                setError('');
+                return;
+              }
+              setError(requestError.message);
+            } finally {
+              setBusy(false);
+            }
+          },
+        });
+        google.accounts.id.renderButton(googleButtonRef.current, {
+          theme: 'outline',
+          size: 'large',
+          text: isLogin ? 'signin_with' : 'signup_with',
+          shape: 'rectangular',
+          width: 360,
+        });
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message);
+      });
+
+    return () => {
+      active = false;
+      googleButtonRef.current?.replaceChildren();
+    };
+  }, [googleClientId, googleCredential, isLogin]);
+
+  async function finishAuthentication(message) {
+    if (inviteToken) {
+      const accepted = await api(`/invitations/${inviteToken}/accept`, { method: 'POST' });
+      setWorkspaceId(accepted.workspace.id);
+      toast('Workspace invitation accepted');
+    } else {
+      toast(message);
+    }
+    navigate(location.state?.from?.pathname || '/', { replace: true });
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -31,22 +117,21 @@ export default function Auth({ mode }) {
 
     setBusy(true);
     try {
-      if (isLogin) {
+      if (googleCredential) {
+        await loginWithGoogle(googleCredential, totp.trim());
+      } else if (isLogin) {
         await login(email.trim(), password, needsTotp ? totp.trim() : undefined);
       } else {
         const result = await register(name.trim(), email.trim(), password);
+        if (result.token && result.user) {
+          await finishAuthentication('Your account is ready');
+          return;
+        }
         setNotice(result.message || 'Check your email for a verification link.');
         return;
       }
 
-      if (inviteToken) {
-        const accepted = await api(`/invitations/${inviteToken}/accept`, { method: 'POST' });
-        setWorkspaceId(accepted.workspace.id);
-        toast('Workspace invitation accepted');
-      } else {
-        toast(isLogin ? 'Welcome back!' : 'Your account is ready');
-      }
-      navigate(location.state?.from?.pathname || '/', { replace: true });
+      await finishAuthentication(isLogin ? 'Welcome back!' : 'Your account is ready');
     } catch (requestError) {
       if (requestError.code === 'totp_required') {
         setNeedsTotp(true);
@@ -93,33 +178,37 @@ export default function Auth({ mode }) {
           {notice && <div className="invite-notice" role="status">{notice}</div>}
 
           <form onSubmit={submit} className="form">
-            {!isLogin && (
+            {!googleCredential && !isLogin && (
               <label className="field">
                 <span>Your name</span>
                 <div className="input-icon"><UserRound size={17} /><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Aarav Mehta" autoFocus /></div>
               </label>
             )}
-            <label className="field">
-              <span>Email address</span>
-              <div className="input-icon"><Mail size={17} /><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoFocus={isLogin} required /></div>
-            </label>
-            <label className="field">
-              <span>Password</span>
-              <div className="input-icon">
-                <LockKeyhole size={17} />
-                <input type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" required minLength={8} />
-                <button type="button" className="input-icon__action" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-            </label>
-            {!isLogin && (
+            {!googleCredential && (
+              <label className="field">
+                <span>Email address</span>
+                <div className="input-icon"><Mail size={17} /><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoFocus={isLogin} required /></div>
+              </label>
+            )}
+            {!googleCredential && (
+              <label className="field">
+                <span>Password</span>
+                <div className="input-icon">
+                  <LockKeyhole size={17} />
+                  <input type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" required minLength={8} />
+                  <button type="button" className="input-icon__action" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
+                    {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  </button>
+                </div>
+              </label>
+            )}
+            {!googleCredential && !isLogin && (
               <label className="field">
                 <span>Confirm password</span>
                 <div className="input-icon"><LockKeyhole size={17} /><input type={showPassword ? 'text' : 'password'} value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat your password" required /></div>
               </label>
             )}
-            {isLogin && needsTotp && (
+            {((isLogin && needsTotp) || googleCredential) && (
               <label className="field">
                 <span>Authenticator or recovery code</span>
                 <div className="input-icon"><ShieldCheck size={17} /><input value={totp} onChange={(event) => setTotp(event.target.value)} placeholder="123456" autoComplete="one-time-code" inputMode="numeric" maxLength={32} autoFocus /></div>
@@ -127,9 +216,16 @@ export default function Auth({ mode }) {
             )}
             {error && <div className="form-error">{error}</div>}
             <button type="submit" className="button button--primary button--full" disabled={busy}>
-              {busy ? 'One moment…' : isLogin ? 'Sign in' : 'Create account'} <ArrowRight size={17} />
+              {busy ? 'One moment…' : googleCredential ? 'Verify and sign in' : isLogin ? 'Sign in' : 'Create account'} <ArrowRight size={17} />
             </button>
           </form>
+
+          {googleClientId && !googleCredential && (
+            <div className="google-signin" aria-label="Sign in with Google">
+              <span className="google-signin__divider">or</span>
+              <div ref={googleButtonRef} className="google-signin__button" />
+            </div>
+          )}
 
           {isLogin && (
             <p className="auth-switch">

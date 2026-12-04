@@ -4,11 +4,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getDb, plain } from '../db.js';
 import { signToken, authRequired } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { badRequest, conflict, forbidden } from '../utils/errors.js';
+import { badRequest, conflict, forbidden, unauthorized, unavailable } from '../utils/errors.js';
 import { email, password, str } from '../utils/validate.js';
 import { transaction } from './helpers.js';
 import { config } from '../config.js';
 import { createPersonalWorkspace } from '../services/workspaces.js';
+import { GoogleIdentityError, verifyGoogleIdentityToken } from '../../../shared/googleIdentity.js';
 import { appUrl, escapeHtml, sendTransactionalEmail } from '../services/email.js';
 import {
   generateBackupCodes,
@@ -85,18 +86,97 @@ router.post('/register', async (req, res) => {
           .run(name, mail, passwordHash);
     const id = Number(result.lastInsertRowid);
     createPersonalWorkspace(db, { id, name, email: mail });
-    const user = plain(db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(id));
+    const user = plain(db.prepare('SELECT id, name, email, token_version FROM users WHERE id = ?').get(id));
     return { user, token: config.autoVerifyEmails ? null : issueAccountToken(db, id, 'verify_email') };
   });
 
   if (config.autoVerifyEmails) {
     return res.status(201).json({
-      message: 'Account created. Email verification is disabled on this deployment — sign in to continue.',
+      message: 'Account created successfully',
+      token: await signToken(created.user),
+      user: publicUser(created.user),
     });
   }
 
   await sendAccountLink({ ...created.user, token: created.token, purpose: 'verify_email' }, globalThis.__FAIRSPLIT_ENV__ || {});
   res.status(202).json({ message: 'Check your email for a verification link' });
+});
+
+function getOrCreateGoogleUser(identity) {
+  const db = getDb();
+  return transaction(() => {
+    let user = plain(
+      db
+        .prepare(
+          `SELECT id, name, email, token_version, email_verified_at, totp_enabled_at, totp_secret
+           FROM users WHERE email = ?`,
+        )
+        .get(identity.email),
+    );
+    if (!user) {
+      const name = identity.name.length >= 2 ? identity.name.slice(0, 60) : 'Google user';
+      const passwordHash = bcrypt.hashSync(randomBytes(32).toString('hex'), 10);
+      const result = db
+        .prepare(
+          `INSERT INTO users (name, email, password_hash, email_verified_at)
+           VALUES (?, ?, ?, datetime('now'))
+           ON CONFLICT(email) DO NOTHING`,
+        )
+        .run(name, identity.email, passwordHash);
+      if (result.changes) {
+        createPersonalWorkspace(db, { id: Number(result.lastInsertRowid), name, email: identity.email });
+      }
+      user = plain(
+        db
+          .prepare(
+            `SELECT id, name, email, token_version, email_verified_at, totp_enabled_at, totp_secret
+             FROM users WHERE email = ?`,
+          )
+          .get(identity.email),
+      );
+    }
+
+    if (!user) throw new Error('Google account could not be created');
+    if (!user.email_verified_at) {
+      db.prepare("UPDATE users SET email_verified_at = datetime('now') WHERE id = ?").run(user.id);
+      user.email_verified_at = new Date().toISOString();
+    }
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      token_version: user.token_version,
+      totp_enabled_at: user.totp_enabled_at,
+      totp_secret: user.totp_secret,
+    };
+  });
+}
+
+router.post('/google', async (req, res) => {
+  if (!config.googleClientId) throw unavailable('Google sign-in is not configured');
+  const credential = str(req.body?.credential, 'Google credential', { max: 8192 });
+  let identity;
+  try {
+    identity = await verifyGoogleIdentityToken(credential, config.googleClientId);
+  } catch (error) {
+    if (!(error instanceof GoogleIdentityError)) throw error;
+    if (error.code === 'provider_unavailable') throw unavailable('Google sign-in is temporarily unavailable');
+    throw unauthorized('Google sign-in could not be verified');
+  }
+
+  const user = getOrCreateGoogleUser(identity);
+  if (user.totp_enabled_at) {
+    const code = str(req.body?.totp, 'Authenticator code', { max: 32, optional: true });
+    if (!code) {
+      return res.status(401).json({
+        error: { message: 'Enter your authenticator code', code: 'totp_required' },
+      });
+    }
+    if (!verifyTotp(user.totp_secret, code) && !consumeBackupCode(getDb(), user.id, code)) {
+      throw badRequest('That authenticator or recovery code is invalid');
+    }
+  }
+  res.json({ token: await signToken(user), user: publicUser(user) });
 });
 
 router.post('/login', async (req, res) => {
