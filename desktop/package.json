@@ -19,6 +19,7 @@
     },
     "files": [
       "main.cjs",
+      "preload.cjs",
       "package.json"
     ],
     "artifactName": "FairSplit-Setup.${ext}",

@@ -249,7 +249,9 @@ Every user can create unlimited workspaces, groups, members and expenses. Worksp
 
 ## Android, iOS and Windows apps
 
-The public `/downloads` page links to the Android APK, Windows installer and iOS TestFlight beta. Native builds run online in GitHub Actions; nothing needs to be installed on a developer's computer to build them. Pushes build test artifacts, while version tags (`v*`) publish Android and Windows packages to the configured public Cloudflare R2 bucket.
+The public `/downloads` page links to the Android APK and Windows installer. Native builds run online in GitHub Actions; nothing needs to be installed on a developer's computer to build them. Pushes build Android, Windows and iOS simulator test artifacts. Android and Windows downloads are published as assets in the public GitHub releases repository.
+
+The downloads route and its navigation links are hidden inside the installed Android and Windows apps. The public website download page remains available to people who have not installed the app.
 
 - Android is built as an installable debug APK for testing. A persistent Android signing key is needed before distributing updateable production APKs.
 - Windows is packaged as an unsigned Electron installer. Windows may show a SmartScreen warning until the installer is code-signed.

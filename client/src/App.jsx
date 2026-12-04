@@ -1,4 +1,4 @@
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext.jsx';
 import { WorkspaceProvider } from './context/WorkspaceContext.jsx';
@@ -11,6 +11,7 @@ import GroupDetail from './pages/GroupDetail.jsx';
 import Settings from './pages/Settings.jsx';
 import AccountAction from './pages/AccountAction.jsx';
 import Downloads from './pages/Downloads.jsx';
+import { isNativeApp } from './lib/runtime.js';
 
 function NotFound() {
   return (
@@ -35,7 +36,7 @@ export default function App() {
             <Route path="/forgot-password" element={<AccountAction mode="forgot" />} />
             <Route path="/resend-verification" element={<AccountAction mode="resend" />} />
             <Route path="/reset-password" element={<AccountAction mode="reset" />} />
-            <Route path="/downloads" element={<Downloads />} />
+            <Route path="/downloads" element={isNativeApp() ? <Navigate to="/" replace /> : <Downloads />} />
             <Route element={<ProtectedRoute />}>
               <Route element={<WorkspaceProvider><Layout /></WorkspaceProvider>}>
                 <Route index element={<Dashboard />} />
