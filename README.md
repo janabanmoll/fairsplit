@@ -183,7 +183,7 @@ npx wrangler pages deploy client/dist --project-name fairsplit --branch main
 
 The production alias is `https://fairsplit-e3w.pages.dev`. `client/public/_redirects` must stay absent: the Worker already uses `not_found_handling = "single-page-application"`, and a `/* /index.html 200` rule makes Workers asset deploys fail with an infinite-redirect error. Cloudflare Pages also falls back to `index.html` automatically when no `404.html` is present.
 
-The Android APK and Windows installer are public GitHub release assets in [`janabanmoll/fairsplit-downloads`](https://github.com/janabanmoll/fairsplit-downloads/releases). The download page points to the latest release; keep the asset names `fairsplit-android.apk` and `FairSplit-Setup.exe` when publishing updates. iOS remains unavailable until Apple signing and TestFlight setup is completed.
+The Android APK and Windows installer are public GitHub release assets in [`janabanmoll/fairsplit-downloads`](https://github.com/janabanmoll/fairsplit-downloads/releases). The standalone download page is at https://janabanmoll.github.io/fairsplit-downloads/. The download page points to the latest release; keep the asset names `fairsplit-android.apk` and `FairSplit-Setup.exe` when publishing updates. iOS remains unavailable until Apple signing and TestFlight setup is completed.
 
 For local Worker testing:
 

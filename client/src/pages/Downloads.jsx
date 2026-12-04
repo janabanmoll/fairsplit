@@ -76,6 +76,7 @@ export default function Downloads() {
 
         <p className="downloads-note">
           Android APKs are sideloaded; only install builds published by FairSplit. iPhone and iPad installs are distributed through TestFlight.
+          {' '}<a href="https://janabanmoll.github.io/fairsplit-downloads/" target="_blank" rel="noreferrer">Open the standalone download page</a>.
           {' '}<Link to="/login">Sign in to FairSplit</Link> <ArrowUpRight size={12} />
         </p>
       </div>
