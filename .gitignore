@@ -14,3 +14,12 @@ server/.env
 worker/.dev.vars
 *.log
 .DS_Store
+coverage/
+.vite/
+*.tsbuildinfo
+.eslintcache
+npm-debug.log*
+*.cache
+.vscode/
+.idea/
+Thumbs.db
