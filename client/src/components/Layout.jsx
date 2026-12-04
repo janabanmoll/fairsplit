@@ -4,6 +4,7 @@ import { Bell, Building2, Check, ChevronDown, Download, LayoutDashboard, LogOut,
 import { useAuth } from '../context/AuthContext.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
+import { isNativeApp } from '../lib/runtime.js';
 import Avatar from './Avatar.jsx';
 import Modal from './Modal.jsx';
 
@@ -98,7 +99,7 @@ export default function Layout() {
             <Plus size={18} /> New group
           </button>
           <NavLink to="/settings" className={linkClass}><Settings size={18} /> Workspace settings</NavLink>
-          <NavLink to="/downloads" className={linkClass}><Download size={18} /> Get the app</NavLink>
+          {!isNativeApp() && <NavLink to="/downloads" className={linkClass}><Download size={18} /> Get the app</NavLink>}
         </nav>
 
         <div className="sidebar__tip">
