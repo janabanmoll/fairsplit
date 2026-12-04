@@ -14,6 +14,7 @@ APP_URL = "https://fairsplit-e3w.pages.dev"
 # Worker log instead of being delivered. AUTO_VERIFY_EMAILS makes signups work
 # immediately on this public demo; turn it off and add the email secrets for a
 # real deployment.
+# Set GOOGLE_CLIENT_ID to the OAuth web client ID when enabling Google sign-in.
 DEV_EMAIL_MODE = "console"
 AUTO_VERIFY_EMAILS = "true"
 

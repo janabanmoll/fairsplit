@@ -146,6 +146,8 @@ The API lives in a separate `worker/` folder, and the same Worker also serves th
 
 > **Email in this deployment:** `DEV_EMAIL_MODE=console` and `AUTO_VERIFY_EMAILS=true` are set because no Resend key is configured. New accounts are marked verified immediately, so signup works end to end; verification and password-reset links are written to the Worker log (`npx wrangler tail fairstack-api`) instead of being delivered. Remove `DEV_EMAIL_MODE`/`AUTO_VERIFY_EMAILS` and add `RESEND_API_KEY` + `EMAIL_FROM` as Worker secrets for real email verification.
 
+Google sign-in is optional. Create a Google OAuth **Web application** client ID, add each frontend origin (including localhost during development) to its authorized JavaScript origins, then set the same ID as `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID` in the frontend build environment. The Google button is hidden until the frontend value is configured. Google-verified email addresses can sign in or create accounts; existing 2FA accounts still need their authenticator or recovery code.
+
 | Path | Purpose |
 | --- | --- |
 | `worker/src/index.js` | Worker entry point, CORS, and the `FairStackAPI` Durable Object |
@@ -248,7 +250,8 @@ Every user can create unlimited workspaces, groups, members and expenses. Worksp
 All `/api` routes except `auth`, `health` and invitation acceptance require `Authorization: Bearer <token>`. Add the optional `X-Workspace-Id: <id>` header to choose a tenant; when omitted, the server uses the account's first workspace. Every query is scoped to that workspace.
 
 ```text
-POST   /api/auth/register | /login        GET    /api/auth/me
+POST   /api/auth/register | /api/auth/login | /api/auth/google
+GET    /api/auth/me
 GET    /api/auth/2fa/status               POST   /api/auth/2fa/setup
 POST   /api/auth/2fa/enable|disable|recovery-codes
 GET|POST /api/workspaces                   GET|PATCH /api/workspace
@@ -611,6 +614,8 @@ A five-minute interview demo that shows the complex parts, not just CRUD:
 | `EMAIL_FROM` | unset | Not required; email delivery uses console mode |
 | `DEV_EMAIL_MODE` | `console` in local templates | Prints account links locally; never enable in production |
 | `AUTO_VERIFY_EMAILS` | `false` | Demo/self-host only: marks new accounts verified without sending email; keep off when email is configured |
+| `GOOGLE_CLIENT_ID` | unset | Optional Google OAuth web client ID used by the API to verify Google ID tokens |
+| `VITE_GOOGLE_CLIENT_ID` | unset | Optional same Google OAuth client ID, embedded at frontend build time |
 | `JOBS_TOKEN` | unset | Shared secret for `POST /api/internal/jobs` on Workers |
 | `ENABLE_EMAIL_WORKER` | inferred from Resend vars | Enables the in-process digest/outbox loop on the Node server |
 | `DISABLE_BACKGROUND_JOBS` | `false` | Set to `true` to stop all in-process recurring/outbox/digest jobs |

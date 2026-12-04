@@ -166,7 +166,7 @@
     "/api/auth/register": {
       "post": {
         "tags": ["Auth"],
-        "summary": "Create an account and send a verification email",
+        "summary": "Create an account; return a session when email verification is disabled",
         "security": [],
         "requestBody": {
           "required": true,
@@ -185,8 +185,37 @@
           }
         },
         "responses": {
+          "201": { "description": "Account created and signed in because email verification is disabled" },
           "202": { "description": "Verification email accepted" },
           "409": { "description": "Email already registered", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
+        }
+      }
+    },
+    "/api/auth/google": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Sign in or register with a verified Google identity token",
+        "description": "Returns a TOTP challenge when the matching FairSplit account has two-factor authentication enabled. Requires GOOGLE_CLIENT_ID on the API.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["credential"],
+                "properties": {
+                  "credential": { "type": "string", "description": "Google Identity Services ID token" },
+                  "totp": { "type": "string", "description": "Authenticator or recovery code when the account has 2FA enabled" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Signed in", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthSession" } } } },
+          "401": { "description": "Invalid Google token or TOTP challenge required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "503": { "description": "Google sign-in is not configured or its signing keys are unavailable" }
         }
       }
     },

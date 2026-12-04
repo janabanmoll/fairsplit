@@ -36,7 +36,24 @@ export function AuthProvider({ children }) {
   }
 
   async function register(name, email, password) {
-    return api('/auth/register', { method: 'POST', body: { name, email, password } });
+    const data = await api('/auth/register', { method: 'POST', body: { name, email, password } });
+    if (data.token && data.user) {
+      setWorkspaceId(null);
+      setToken(data.token);
+      setUser(data.user);
+    }
+    return data;
+  }
+
+  async function loginWithGoogle(credential, totp) {
+    const data = await api('/auth/google', {
+      method: 'POST',
+      body: { credential, ...(totp ? { totp } : {}) },
+    });
+    setWorkspaceId(null);
+    setToken(data.token);
+    setUser(data.user);
+    return data.user;
   }
 
   function logout() {
@@ -45,7 +62,7 @@ export function AuthProvider({ children }) {
     setUser(null);
   }
 
-  return <AuthContext.Provider value={{ user, loading, login, register, logout }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, login, loginWithGoogle, register, logout }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
