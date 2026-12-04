@@ -3,7 +3,7 @@ import { setEnv } from './config.js';
 import { initializeDatabase, setDatabase } from './db.js';
 import app from './app.js';
 
-const DEFAULT_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+const DEFAULT_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173', 'https://localhost', 'capacitor://localhost'];
 
 function allowedOrigin(origin, env) {
   if (!origin) return false;

@@ -1,0 +1,9 @@
+{
+  "appId": "com.fairsplit.app",
+  "appName": "FairSplit",
+  "webDir": "../client/dist",
+  "server": {
+    "androidScheme": "https",
+    "iosScheme": "capacitor"
+  }
+}
