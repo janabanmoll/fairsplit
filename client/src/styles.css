@@ -303,6 +303,27 @@ strong { font-weight: 650; }
 .google-signin__divider { display: block; margin-bottom: 14px; text-align: center; color: var(--muted); font-size: 12px; }
 .google-signin__button { display: flex; justify-content: center; min-height: 40px; }
 
+/* ---------- App downloads ---------- */
+.downloads-page { min-height: 100vh; padding: 44px 24px 64px; background: radial-gradient(ellipse at 50% 0, #163c28 0, transparent 48%), var(--bg); }
+.downloads-page__inner { width: min(100%, 1080px); margin: 0 auto; }
+.downloads-page__brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 54px; }
+.downloads-page__brand .brand__mark { color: #102514; }
+.downloads-page__back { float: right; }
+.downloads-hero { max-width: 720px; margin: 0 auto 34px; text-align: center; }
+.downloads-hero h1 { margin: 12px 0; font-size: clamp(32px, 5vw, 52px); letter-spacing: -.045em; }
+.downloads-hero p { color: var(--muted); line-height: 1.7; }
+.download-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.download-card { display: flex; min-height: 270px; flex-direction: column; padding: 22px; border: 1px solid var(--line); border-radius: 17px; background: rgba(13, 36, 23, .92); box-shadow: var(--shadow); }
+.download-card__icon { display: grid; width: 48px; height: 48px; place-items: center; margin-bottom: 18px; border: 1px solid #31563a; border-radius: 14px; background: var(--brand-soft); color: var(--brand); }
+.download-card h2 { margin-bottom: 7px; font-size: 19px; }
+.download-card p { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.download-card__status { margin-top: 12px; color: var(--brand); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.download-card__action { width: 100%; margin-top: auto; padding-top: 22px; }
+.download-card__action .button { width: 100%; }
+.download-card__action .button:disabled { border-color: var(--line); background: #10251a; color: var(--muted); opacity: 1; }
+.downloads-note { max-width: 720px; margin: 24px auto 0; color: var(--muted); font-size: 12px; line-height: 1.65; text-align: center; }
+.downloads-note a { color: var(--brand); text-decoration: underline; }
+
 /* ---------- Dashboard ---------- */
 .hero {
   position: relative; overflow: hidden; display: flex; justify-content: space-between; align-items: center; gap: 26px;
@@ -474,6 +495,11 @@ strong { font-weight: 650; }
   .auth-showcase { display: none; }
 }
 @media (max-width: 620px) {
+  .downloads-page { padding: 24px 18px 40px; }
+  .downloads-page__brand { margin-bottom: 38px; }
+  .downloads-page__back { float: none; display: inline-flex; margin-left: 12px; }
+  .download-grid { grid-template-columns: 1fr; }
+  .download-card { min-height: 0; }
   .stat-grid, .group-grid, .loading-grid { grid-template-columns: 1fr; }
   .form-grid--2, .inline-form { grid-template-columns: 1fr; }
   .hero { flex-direction: column; align-items: stretch; padding: 24px; }

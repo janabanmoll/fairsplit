@@ -1,5 +1,8 @@
 node_modules/
 client/dist/
+mobile/android/
+mobile/ios/
+desktop/dist/
 server/data/
 .wrangler/
 worker/.wrangler/

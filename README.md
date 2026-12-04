@@ -245,6 +245,28 @@ fairsplit/
 
 Every user can create unlimited workspaces, groups, members and expenses. Workspace invitations, team roles and the audit log are available without subscriptions or paid feature gates.
 
+## Android, iOS and Windows apps
+
+The public `/downloads` page links to the Android APK, Windows installer and iOS TestFlight beta. Native builds run online in GitHub Actions; nothing needs to be installed on a developer's computer to build them. Pushes build test artifacts, while version tags (`v*`) publish Android and Windows packages to the configured public Cloudflare R2 bucket.
+
+- Android is built as an installable debug APK for testing. A persistent Android signing key is needed before distributing updateable production APKs.
+- Windows is packaged as an unsigned Electron installer. Windows may show a SmartScreen warning until the installer is code-signed.
+- iOS builds a simulator artifact on every run. TestFlight uploads run on version tags after the Apple signing and App Store Connect secrets listed below are configured. iOS installs are distributed through TestFlight, not a direct IPA download.
+- The Electron app opens the hosted FairSplit service, so it requires an internet connection.
+
+Configure these GitHub repository **variables** for public downloads:
+
+| Variable | Purpose |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account that owns the downloads bucket |
+| `R2_BUCKET_NAME` | Publicly readable R2 bucket for app binaries |
+| `R2_PUBLIC_BASE_URL` | Public bucket URL without a trailing slash; set this as `VITE_DOWNLOADS_BASE_URL` in the Cloudflare Pages build environment too |
+| `IOS_TESTFLIGHT_URL` | Public TestFlight invitation URL after the beta is available; also set `VITE_IOS_TESTFLIGHT_URL` in the Pages build environment |
+
+Configure the R2 **secrets** `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` with an R2 token limited to the downloads bucket. The bucket must have public read access enabled. Tagging a version before these values are configured will fail the publishing job but will not affect ordinary build artifacts.
+
+For TestFlight, configure the GitHub secrets `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64`, `IOS_TEAM_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` and `APP_STORE_CONNECT_API_KEY_BASE64`. The iOS job is skipped until every secret is present. Never commit signing keys or provisioning profiles.
+
 ## API overview
 
 All `/api` routes except `auth`, `health` and invitation acceptance require `Authorization: Bearer <token>`. Add the optional `X-Workspace-Id: <id>` header to choose a tenant; when omitted, the server uses the account's first workspace. Every query is scoped to that workspace.

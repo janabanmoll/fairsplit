@@ -237,6 +237,7 @@ export default function Auth({ mode }) {
             {isLogin ? "Don't have an account? " : 'Already have an account? '}
             <Link to={isLogin ? '/register' : '/login'}>{isLogin ? 'Create one' : 'Sign in'}</Link>
           </p>
+          <p className="auth-switch"><Link to="/downloads">Get FairSplit for your devices</Link></p>
         </div>
       </section>
     </div>

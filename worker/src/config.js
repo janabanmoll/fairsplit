@@ -11,7 +11,10 @@ export const config = {
     return secret;
   },
   get allowedOrigins() {
-    return (globalThis.__FAIRSPLIT_ENV__?.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
+    return (
+      globalThis.__FAIRSPLIT_ENV__?.ALLOWED_ORIGINS ||
+      'http://localhost:5173,http://127.0.0.1:5173,https://localhost,capacitor://localhost'
+    )
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean);

@@ -10,6 +10,7 @@ import Groups from './pages/Groups.jsx';
 import GroupDetail from './pages/GroupDetail.jsx';
 import Settings from './pages/Settings.jsx';
 import AccountAction from './pages/AccountAction.jsx';
+import Downloads from './pages/Downloads.jsx';
 
 function NotFound() {
   return (
@@ -34,6 +35,7 @@ export default function App() {
             <Route path="/forgot-password" element={<AccountAction mode="forgot" />} />
             <Route path="/resend-verification" element={<AccountAction mode="resend" />} />
             <Route path="/reset-password" element={<AccountAction mode="reset" />} />
+            <Route path="/downloads" element={<Downloads />} />
             <Route element={<ProtectedRoute />}>
               <Route element={<WorkspaceProvider><Layout /></WorkspaceProvider>}>
                 <Route index element={<Dashboard />} />

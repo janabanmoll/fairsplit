@@ -23,7 +23,10 @@ export const config = {
     process.env.FAIRSPLIT_DB_PATH || process.env.FAIRSTACK_DB_PATH || 'server/data/fairsplit.db',
   ),
   clientDist: path.join(root, 'client', 'dist'),
-  allowedOrigins: (process.env.ALLOWED_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
+  allowedOrigins: (
+    process.env.ALLOWED_ORIGINS ||
+    'http://localhost:5173,http://127.0.0.1:5173,https://localhost,capacitor://localhost'
+  )
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean),
