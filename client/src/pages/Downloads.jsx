@@ -1,9 +1,9 @@
 import { ArrowLeft, ArrowUpRight, Download, Laptop, Smartphone, TabletSmartphone, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-const downloadsBase = (import.meta.env.VITE_DOWNLOADS_BASE_URL || '').replace(/\/+$/, '');
-const androidUrl = downloadsBase ? `${downloadsBase}/latest/fairsplit-android.apk` : '';
-const windowsUrl = downloadsBase ? `${downloadsBase}/latest/FairSplit-Setup.exe` : '';
+const downloadsBase = 'https://github.com/janabanmoll/fairsplit-downloads/releases/latest/download';
+const androidUrl = `${downloadsBase}/fairsplit-android.apk`;
+const windowsUrl = `${downloadsBase}/FairSplit-Setup.exe`;
 const testFlightUrl = import.meta.env.VITE_IOS_TESTFLIGHT_URL || '';
 const platforms = [
   {
@@ -76,6 +76,7 @@ export default function Downloads() {
 
         <p className="downloads-note">
           Android APKs are sideloaded; only install builds published by FairSplit. iPhone and iPad installs are distributed through TestFlight.
+          {' '}<a href="https://janabanmoll.github.io/fairsplit-downloads/" target="_blank" rel="noreferrer">Open the standalone download page</a>.
           {' '}<Link to="/login">Sign in to FairSplit</Link> <ArrowUpRight size={12} />
         </p>
       </div>
