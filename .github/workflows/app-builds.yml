@@ -35,7 +35,6 @@ jobs:
       - name: Build web app for Android
         run: npm --prefix client run build
         env:
-          VITE_DOWNLOADS_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL }}
           VITE_IOS_TESTFLIGHT_URL: ${{ vars.IOS_TESTFLIGHT_URL }}
           VITE_GOOGLE_CLIENT_ID: ""
       - name: Create Android project
@@ -98,7 +97,6 @@ jobs:
       - name: Build web app for iOS
         run: npm --prefix client run build
         env:
-          VITE_DOWNLOADS_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL }}
           VITE_IOS_TESTFLIGHT_URL: ${{ vars.IOS_TESTFLIGHT_URL }}
           VITE_GOOGLE_CLIENT_ID: ""
       - name: Create and sync iOS project
@@ -124,58 +122,6 @@ jobs:
           path: ${{ runner.temp }}/FairSplit-iOS-Simulator.zip
           if-no-files-found: error
           retention-days: 14
-
-  publish-r2:
-    name: Publish Android and Windows downloads
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs:
-      - android
-      - windows
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: fairsplit-android-apk
-          path: artifacts/android
-      - uses: actions/download-artifact@v4
-        with:
-          name: fairsplit-windows-installer
-          path: artifacts/windows
-      - name: Validate R2 configuration
-        env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: |
-          for name in CLOUDFLARE_ACCOUNT_ID R2_BUCKET_NAME R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Configure the $name repository variable/secret before publishing a version tag."
-              exit 1
-            fi
-          done
-      - name: Upload versioned and latest builds to Cloudflare R2
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME }}
-        run: |
-          endpoint="https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
-          version_path="versions/${GITHUB_REF_NAME}"
-          aws s3 cp artifacts/android/fairsplit-android.apk \
-            "s3://${R2_BUCKET_NAME}/${version_path}/fairsplit-android.apk" \
-            --endpoint-url "$endpoint" --region auto --cache-control "public,max-age=31536000,immutable"
-          aws s3 cp artifacts/windows/FairSplit-Setup.exe \
-            "s3://${R2_BUCKET_NAME}/${version_path}/FairSplit-Setup.exe" \
-            --endpoint-url "$endpoint" --region auto --cache-control "public,max-age=31536000,immutable"
-          aws s3 cp artifacts/android/fairsplit-android.apk \
-            "s3://${R2_BUCKET_NAME}/latest/fairsplit-android.apk" \
-            --endpoint-url "$endpoint" --region auto --cache-control "public,max-age=300"
-          aws s3 cp artifacts/windows/FairSplit-Setup.exe \
-            "s3://${R2_BUCKET_NAME}/latest/FairSplit-Setup.exe" \
-            --endpoint-url "$endpoint" --region auto --cache-control "public,max-age=300"
 
   testflight-secrets:
     name: Check TestFlight signing setup
@@ -222,7 +168,6 @@ jobs:
       - name: Build web app for iOS
         run: npm --prefix client run build
         env:
-          VITE_DOWNLOADS_BASE_URL: ${{ vars.R2_PUBLIC_BASE_URL }}
           VITE_IOS_TESTFLIGHT_URL: ${{ vars.IOS_TESTFLIGHT_URL }}
           VITE_GOOGLE_CLIENT_ID: ""
       - name: Create and sync signed iOS project
