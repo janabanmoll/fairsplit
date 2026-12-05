@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 const downloadsBase = 'https://github.com/janabanmoll/fairsplit-downloads/releases/latest/download';
 const androidUrl = `${downloadsBase}/fairsplit-android.apk`;
 const windowsUrl = `${downloadsBase}/FairSplit-Setup.exe`;
-const testFlightUrl = import.meta.env.VITE_IOS_TESTFLIGHT_URL || '';
+const appStoreUrl = import.meta.env.VITE_IOS_APP_STORE_URL || '';
 const platforms = [
   {
     name: 'Android',
@@ -16,10 +16,10 @@ const platforms = [
   },
   {
     name: 'iPhone & iPad',
-    detail: 'Join the iOS beta through Apple TestFlight.',
-    status: testFlightUrl ? 'TestFlight beta' : 'TestFlight setup in progress',
-    url: testFlightUrl,
-    action: 'Join TestFlight',
+    detail: 'Install FairSplit from the Apple App Store on iPhone or iPad.',
+    status: appStoreUrl ? 'Available on the App Store' : 'App Store listing in progress',
+    url: appStoreUrl,
+    action: 'View on App Store',
     Icon: TabletSmartphone,
   },
   {
@@ -75,7 +75,7 @@ export default function Downloads() {
         </section>
 
         <p className="downloads-note">
-          Android APKs are sideloaded; only install builds published by FairSplit. iPhone and iPad installs are distributed through TestFlight.
+          Android APKs are sideloaded; only install builds published by FairSplit. iPhone and iPad installs will be available from the App Store after Apple approves the listing.
           {' '}<a href="https://janabanmoll.github.io/fairsplit-downloads/" target="_blank" rel="noreferrer">Open the standalone download page</a>.
           {' '}<Link to="/login">Sign in to FairSplit</Link> <ArrowUpRight size={12} />
         </p>

@@ -475,3 +475,215 @@ test('balances include every settlement, not just the most recent 50', async () 
   assert.equal(detail.body.balances_list.find((member) => member.id === ownerId).balance, -10);
   assert.equal(detail.body.balances_list.find((member) => member.id === friendId).balance, 10);
 });
+
+test('monthly budgets report spending and alert once at 80 and 100 percent', async () => {
+  getDb().prepare('DELETE FROM rate_limits').run();
+  const account = await createAccount('Budget Owner', 'budget-owner@test.dev');
+  const group = await request('/api/groups', {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { name: 'Budget Group' },
+  });
+  const groupId = group.body.group.id;
+  const memberId = group.body.group.my_member_id;
+  const today = new Date().toISOString().slice(0, 10);
+
+  const saved = await request(`/api/groups/${groupId}/budgets`, {
+    method: 'PUT',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { category: 'food', amount: 10000 },
+  });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.budget.amount, 10000);
+  const secondBudget = await request(`/api/groups/${groupId}/budgets`, {
+    method: 'PUT',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { category: 'travel', amount: 10000 },
+  });
+  assert.equal(secondBudget.status, 200);
+
+  async function addExpense(amount, title, category = 'food') {
+    return request(`/api/groups/${groupId}/expenses`, {
+      method: 'POST',
+      token: account.token,
+      workspaceId: account.workspaceId,
+      body: {
+        title,
+        amount,
+        category,
+        expense_date: today,
+        payer_id: memberId,
+        split_mode: 'equal',
+        splits: [{ member_id: memberId }],
+      },
+    });
+  }
+
+  assert.equal((await addExpense(8000, 'Groceries one')).status, 201);
+  const progress = await request(`/api/groups/${groupId}/budgets?month=${today.slice(0, 7)}`, {
+    token: account.token,
+    workspaceId: account.workspaceId,
+  });
+  assert.equal(progress.body.budgets[0].spent, 8000);
+  assert.equal(progress.body.budgets[0].percent, 80);
+
+  assert.equal((await addExpense(3000, 'Groceries two')).status, 201);
+  assert.equal((await addExpense(1000, 'Groceries three')).status, 201);
+  assert.equal((await addExpense(11000, 'Flights', 'travel')).status, 201);
+  const alerts = getDb()
+    .prepare("SELECT type FROM notifications WHERE user_id = ? AND type LIKE 'budget_%' ORDER BY id")
+    .all(account.user.id)
+    .map((row) => row.type);
+  assert.deepEqual(alerts, [
+    'budget_near_limit',
+    'budget_exceeded',
+    'budget_near_limit',
+    'budget_exceeded',
+  ]);
+
+  const invalid = await request(`/api/groups/${groupId}/budgets`, {
+    method: 'PUT',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { category: 'unknown', amount: 10000 },
+  });
+  assert.equal(invalid.status, 400);
+});
+
+test('only the creditor can send one settlement reminder per day', async () => {
+  getDb().prepare('DELETE FROM rate_limits').run();
+  const owner = await createAccount('Creditor', 'creditor@test.dev');
+  const group = await request('/api/groups', {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: 'Reminder Group' },
+  });
+  const groupId = group.body.group.id;
+  const creditorId = group.body.group.my_member_id;
+  const guest = await request(`/api/groups/${groupId}/members`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: 'Debtor', email: 'debtor@test.dev' },
+  });
+  const debtorId = guest.body.member.id;
+  const today = new Date().toISOString().slice(0, 10);
+  const expense = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: {
+      title: 'Shared meal',
+      amount: 1000,
+      category: 'food',
+      expense_date: today,
+      payer_id: creditorId,
+      split_mode: 'equal',
+      splits: [{ member_id: creditorId }, { member_id: debtorId }],
+    },
+  });
+  assert.equal(expense.status, 201);
+
+  const reminder = await request(`/api/groups/${groupId}/settlement-reminders`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { from_id: debtorId, to_id: creditorId },
+  });
+  assert.equal(reminder.status, 201);
+  assert.equal(
+    getDb().prepare("SELECT COUNT(*) AS count FROM notification_outbox WHERE recipient_email = 'debtor@test.dev'").get().count,
+    1,
+  );
+
+  const repeated = await request(`/api/groups/${groupId}/settlement-reminders`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { from_id: debtorId, to_id: creditorId },
+  });
+  assert.equal(repeated.status, 409);
+
+  const outsiderAttempt = await request(`/api/groups/${groupId}/settlement-reminders`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { from_id: creditorId, to_id: debtorId },
+  });
+  assert.equal(outsiderAttempt.status, 403);
+});
+
+test('receipt uploads are bounded, private to group members and removable', async () => {
+  getDb().prepare('DELETE FROM rate_limits').run();
+  const owner = await createAccount('Receipt Owner', 'receipt-owner@test.dev');
+  const group = await request('/api/groups', {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: 'Receipt Group' },
+  });
+  const groupId = group.body.group.id;
+  const memberId = group.body.group.my_member_id;
+  const today = new Date().toISOString().slice(0, 10);
+  const expense = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: {
+      title: 'Receipt test',
+      amount: 2500,
+      category: 'other',
+      expense_date: today,
+      payer_id: memberId,
+      split_mode: 'equal',
+      splits: [{ member_id: memberId }],
+    },
+  });
+  const expenseId = expense.body.expense.expense_id || expense.body.expense.id;
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 1), Buffer.from([0xff, 0xd9])]).toString('base64');
+
+  const uploaded = await request(`/api/expenses/${expenseId}/receipt`, {
+    method: 'PUT',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { image_base64: jpeg },
+  });
+  assert.equal(uploaded.status, 200);
+
+  const stored = await request(`/api/expenses/${expenseId}/receipt`, {
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(stored.body.receipt.image_base64, jpeg);
+
+  const outsider = await createAccount('Receipt Outsider', 'receipt-outsider@test.dev');
+  const privateReceipt = await request(`/api/expenses/${expenseId}/receipt`, {
+    token: outsider.token,
+    workspaceId: outsider.workspaceId,
+  });
+  assert.equal(privateReceipt.status, 404);
+
+  const tooLarge = await request(`/api/expenses/${expenseId}/receipt`, {
+    method: 'PUT',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { image_base64: `/${'A'.repeat(1_228_804)}` },
+  });
+  assert.equal(tooLarge.status, 400);
+
+  const removed = await request(`/api/expenses/${expenseId}/receipt`, {
+    method: 'DELETE',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(removed.status, 200);
+  const empty = await request(`/api/expenses/${expenseId}/receipt`, {
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(empty.body.receipt, null);
+});

@@ -142,6 +142,8 @@ export function getGroupData(groupId) {
     ...transfer,
     from_name: members.find((member) => member.id === transfer.from_id)?.name || '',
     to_name: members.find((member) => member.id === transfer.to_id)?.name || '',
+    from_user_id: members.find((member) => member.id === transfer.from_id)?.user_id || null,
+    to_user_id: members.find((member) => member.id === transfer.to_id)?.user_id || null,
   }));
 
   return {

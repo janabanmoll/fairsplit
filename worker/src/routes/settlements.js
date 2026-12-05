@@ -8,11 +8,83 @@ import { recordSettlementEntries, reverseSettlement } from '../services/ledger.j
 import { recordAudit } from '../services/audit.js';
 import { notifyUser } from '../services/notifications.js';
 import { getIdempotentResponse, getIdempotencyKey, storeIdempotentResponse } from '../services/idempotency.js';
-import { canManageGroup, findMember, getGroupForUser, transaction } from './helpers.js';
+import { canManageGroup, findMember, getGroupData, getGroupForUser, transaction } from './helpers.js';
 import { formatMinorUnits } from '../utils/currencies.js';
 
 const router = Router();
 router.use(authRequired, workspaceContext);
+
+router.post('/groups/:id/settlement-reminders', (req, res) => {
+  if (req.workspace.role === 'viewer') throw forbidden('Viewers cannot send settlement reminders');
+  const groupId = Number(req.params.id);
+  const group = getGroupForUser(groupId, req);
+  const debtorId = integer(req.body?.from_id, 'Debtor', { min: 1 });
+  const creditorId = integer(req.body?.to_id, 'Creditor', { min: 1 });
+  if (creditorId !== group.my_member_id) throw forbidden('You can only remind someone who owes you');
+
+  const debtor = findMember(groupId, debtorId, 'Debtor');
+  findMember(groupId, creditorId, 'Creditor');
+  if (debtor.user_id === req.user.id) throw badRequest('You cannot remind yourself');
+
+  const suggestion = getGroupData(groupId).suggestions.find(
+    (item) => item.from_id === debtorId && item.to_id === creditorId,
+  );
+  if (!suggestion) throw conflict('There is no current suggested payment between these members');
+  const db = getDb();
+  const recipientInWorkspace = debtor.user_id
+    ? db
+        .prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?')
+        .get(req.workspace.id, debtor.user_id)
+    : null;
+  if (!recipientInWorkspace && !debtor.email) {
+    throw conflict('This member needs an email address or a FairSplit account to receive reminders');
+  }
+
+  const recent = db
+    .prepare(
+      `SELECT id FROM settlement_reminders
+       WHERE group_id = ? AND debtor_id = ? AND creditor_id = ?
+         AND created_at >= datetime('now', '-24 hours')
+       LIMIT 1`,
+    )
+    .get(groupId, debtorId, creditorId);
+  if (recent) throw conflict('A reminder was already sent for this payment in the last 24 hours');
+
+  const body = `${group.my_name} sent you a settlement reminder for ${formatMinorUnits(suggestion.amount, group.currency || 'INR')} in ${group.name}. Open FairSplit to review the suggested payment.`;
+  transaction((tx) => {
+    tx.prepare(
+      'INSERT INTO settlement_reminders (group_id, debtor_id, creditor_id, sent_by) VALUES (?, ?, ?, ?)',
+    ).run(groupId, debtorId, creditorId, req.user.id);
+
+    if (recipientInWorkspace) {
+      notifyUser(tx, {
+        workspaceId: req.workspace.id,
+        userId: debtor.user_id,
+        type: 'settlement_reminder',
+        title: `Settlement reminder in ${group.name}`,
+        body,
+        data: { group_id: groupId, from_id: debtorId, to_id: creditorId },
+      });
+    } else {
+      tx.prepare(
+        `INSERT INTO notification_outbox (workspace_id, channel, subject, body, recipient_email)
+         VALUES (?, 'email', ?, ?, ?)`,
+      ).run(req.workspace.id, `Settlement reminder in ${group.name}`, body, debtor.email);
+    }
+
+    recordAudit(tx, {
+      workspaceId: req.workspace.id,
+      userId: req.user.id,
+      action: 'settlement.reminder_sent',
+      targetType: 'group_member',
+      targetId: debtorId,
+      metadata: { group_id: groupId, creditor_id: creditorId, amount: suggestion.amount },
+      ipAddress: req.ip,
+    });
+  });
+
+  res.status(201).json({ success: true, sent: true });
+});
 
 router.post('/groups/:id/settlements', (req, res) => {
   if (req.workspace.role === 'viewer') throw forbidden('Viewers cannot record payments');

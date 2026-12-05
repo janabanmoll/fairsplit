@@ -457,6 +457,30 @@ strong { font-weight: 650; }
 .balance-banner__stats strong { display: block; margin-top: 5px; font-size: 15px; }
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(310px, 1fr); gap: 18px; align-items: start; }
 .detail-side { display: flex; flex-direction: column; gap: 18px; }
+.budget-form { display: grid; gap: 12px; margin-bottom: 16px; }
+.budget-form .form-actions { margin-top: 0; }
+.budget-list { display: flex; flex-direction: column; }
+.budget-item { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.budget-item:last-child { border-bottom: 0; }
+.budget-item__head, .budget-item__foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.budget-item__head { font-size: 11.5px; }
+.budget-item__head > span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.budget-item__head > strong { font-size: 11px; text-align: right; }
+.budget-warning { color: #ffc36b; }
+.budget-progress { height: 7px; margin: 9px 0 5px; border-radius: 99px; overflow: hidden; background: #1b3524; }
+.budget-progress__fill { display: block; height: 100%; border-radius: inherit; background: var(--brand-dark); }
+.budget-progress__fill--warning { background: #f0ad4e; }
+.budget-progress__fill--over { background: var(--danger); }
+.budget-item__foot { min-height: 28px; font-size: 10.5px; color: var(--muted); }
+.budget-item__foot .icon-button { width: 28px; height: 28px; flex-basis: 28px; }
+.recurring-suggestion { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.recurring-suggestion:last-child { border-bottom: 0; }
+.recurring-suggestion > div { min-width: 0; }
+.recurring-suggestion strong, .recurring-suggestion small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recurring-suggestion strong { font-size: 12px; }
+.recurring-suggestion small { margin-top: 3px; color: var(--muted); font-size: 10.5px; }
+.receipt-viewer { display: grid; place-items: center; min-height: 180px; max-height: 55vh; margin-bottom: 16px; overflow: auto; border: 1px dashed var(--line); border-radius: 12px; background: var(--bg); }
+.receipt-viewer img { display: block; max-width: 100%; max-height: 55vh; object-fit: contain; }
 
 /* ---------- States ---------- */
 .empty-state { display: flex; flex-direction: column; align-items: center; gap: 9px; padding: 46px 20px; text-align: center; border: 1px dashed var(--line); border-radius: var(--radius); background: var(--surface); }

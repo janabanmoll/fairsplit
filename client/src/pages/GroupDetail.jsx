@@ -1,40 +1,52 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, CalendarClock, Check, Copy, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, CalendarClock, Check, Copy, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
-import { CATEGORIES, dateLabel, money } from '../lib/format.js';
+import { CATEGORIES, dateLabel, money, today } from '../lib/format.js';
+import { findRecurringSuggestions } from '../lib/recurringSuggestions.js';
 import { useToast } from '../context/ToastContext.jsx';
 import Avatar from '../components/Avatar.jsx';
 import ExpenseRow from '../components/ExpenseRow.jsx';
 import ExpenseModal from '../components/ExpenseModal.jsx';
 import RecurringModal from '../components/RecurringModal.jsx';
+import ReceiptModal from '../components/ReceiptModal.jsx';
 import SettleModal from '../components/SettleModal.jsx';
+import GroupBudgets from '../components/GroupBudgets.jsx';
+import { useWorkspace } from '../context/WorkspaceContext.jsx';
 
 export default function GroupDetail() {
   const { id } = useParams();
   const toast = useToast();
+  const { can } = useWorkspace();
   const [data, setData] = useState(null);
   const [ledger, setLedger] = useState([]);
   const [recurring, setRecurring] = useState([]);
+  const [budgets, setBudgets] = useState([]);
+  const [budgetMonth, setBudgetMonth] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [expenseOpen, setExpenseOpen] = useState(false);
   const [recurringOpen, setRecurringOpen] = useState(false);
+  const [recurringDraft, setRecurringDraft] = useState(null);
+  const [receiptExpense, setReceiptExpense] = useState(null);
   const [settlement, setSettlement] = useState(undefined);
   const [addingMember, setAddingMember] = useState(false);
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reminderSending, setReminderSending] = useState('');
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
 
   const load = useCallback(() => {
     setLoading(true);
-    Promise.all([api(`/groups/${id}`), api(`/groups/${id}/ledger`), api(`/groups/${id}/recurring`)])
-      .then(([groupData, ledgerData, recurringData]) => {
+    Promise.all([api(`/groups/${id}`), api(`/groups/${id}/ledger`), api(`/groups/${id}/recurring`), api(`/groups/${id}/budgets?month=${today().slice(0, 7)}`)])
+      .then(([groupData, ledgerData, recurringData, budgetData]) => {
         setData(groupData);
         setLedger(ledgerData.ledger);
         setRecurring(recurringData.recurring || []);
+        setBudgets(budgetData.budgets || []);
+        setBudgetMonth(budgetData.month);
       })
       .catch((requestError) => setError(requestError.message))
       .finally(() => setLoading(false));
@@ -47,6 +59,7 @@ export default function GroupDetail() {
 
   const { group, members, expenses, balances_list: balances, suggestions, settlements, stats } = data;
   const myBalance = balances.find((member) => member.id === group.my_member_id)?.balance || 0;
+  const recurringSuggestions = findRecurringSuggestions(expenses, recurring);
 
   async function copyCode() {
     try {
@@ -110,6 +123,22 @@ export default function GroupDetail() {
     }
   }
 
+  async function sendSettlementReminder(suggestion) {
+    const key = `${suggestion.from_id}-${suggestion.to_id}`;
+    setReminderSending(key);
+    try {
+      await api(`/groups/${group.id}/settlement-reminders`, {
+        method: 'POST',
+        body: { from_id: suggestion.from_id, to_id: suggestion.to_id },
+      });
+      toast(`Reminder sent to ${suggestion.from_name}`);
+    } catch (requestError) {
+      toast(requestError.message, 'error');
+    } finally {
+      setReminderSending('');
+    }
+  }
+
   async function addMember(event) {
     event.preventDefault();
     setBusy(true);
@@ -151,7 +180,7 @@ export default function GroupDetail() {
         </div>
         <div className="group-header__actions">
           <button type="button" className="button button--ghost" onClick={() => setAddingMember((value) => !value)}><UserPlus size={17} /> Add member</button>
-          <button type="button" className="button button--ghost" onClick={() => setRecurringOpen(true)}><Repeat size={17} /> Recurring</button>
+          <button type="button" className="button button--ghost" onClick={() => { setRecurringDraft(null); setRecurringOpen(true); }}><Repeat size={17} /> Recurring</button>
           <button type="button" className="button button--ghost" onClick={() => setSettlement(suggestions[0] || null)}><Check size={17} /> Settle up</button>
           <button type="button" className="button button--primary" onClick={() => setExpenseOpen(true)}><Plus size={17} /> Add expense</button>
         </div>
@@ -192,7 +221,7 @@ export default function GroupDetail() {
           </div>
           {filteredExpenses.length ? (
             <div className="expense-list">
-              {filteredExpenses.map((expense) => <ExpenseRow key={expense.id} expense={expense} currency={group.currency} onDelete={deleteExpense} />)}
+              {filteredExpenses.map((expense) => <ExpenseRow key={expense.id} expense={expense} currency={group.currency} onDelete={deleteExpense} onReceipt={setReceiptExpense} />)}
             </div>
           ) : (
             <div className="empty-state empty-state--small">
@@ -204,6 +233,8 @@ export default function GroupDetail() {
         </section>
 
         <aside className="detail-side">
+          <GroupBudgets group={group} budgets={budgets} month={budgetMonth} onUpdated={load} />
+
           <section className="card">
             <div className="card__head"><div><h3>Balances</h3><p>Positive means they get money back</p></div></div>
             <div className="balance-list">
@@ -230,6 +261,18 @@ export default function GroupDetail() {
                   <div className="suggestion" key={`${suggestion.from_id}-${suggestion.to_id}-${index}`}>
                     <div><strong>{suggestion.from_name}</strong><ArrowRight size={14} /><strong>{suggestion.to_name}</strong></div>
                     <span>{money(suggestion.amount, { currency: group.currency })}</span>
+                    {suggestion.to_id === group.my_member_id
+                      && (suggestion.from_user_id || members.find((member) => member.id === suggestion.from_id)?.email)
+                      && can('owner', 'admin', 'member') && (
+                        <button
+                          type="button"
+                          className="button button--tiny button--ghost"
+                          onClick={() => sendSettlementReminder(suggestion)}
+                          disabled={reminderSending === `${suggestion.from_id}-${suggestion.to_id}`}
+                        >
+                          <Bell size={13} /> {reminderSending === `${suggestion.from_id}-${suggestion.to_id}` ? 'Sending…' : 'Remind'}
+                        </button>
+                      )}
                     <button type="button" className="button button--tiny button--ghost" onClick={() => setSettlement(suggestion)}>Settle</button>
                   </div>
                 ))}
@@ -265,6 +308,20 @@ export default function GroupDetail() {
               <p className="hint">{recurring.filter((schedule) => schedule.last_error).map((schedule) => `${schedule.title}: ${schedule.last_error}`).join(' · ')}</p>
             )}
           </section>
+
+          {recurringSuggestions.length > 0 && (
+            <section className="card">
+              <div className="card__head"><div><h3>Recurring suggestions</h3><p>Repeated expenses you could schedule</p></div><Repeat size={17} className="muted" /></div>
+              <div className="mini-list">
+                {recurringSuggestions.map((item) => (
+                  <div className="recurring-suggestion" key={`${item.title}-${item.category}`}>
+                    <div><strong>{item.title}</strong><small>{item.frequency} · {money(item.amount, { currency: group.currency })}</small></div>
+                    <button type="button" className="button button--tiny button--ghost" onClick={() => { setRecurringDraft(item); setRecurringOpen(true); }}>Set up</button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
 
           <section className="card">
             <div className="card__head"><div><h3>Members</h3><p>{members.length} people in this group</p></div><UsersRound size={18} className="muted" /></div>
@@ -311,7 +368,8 @@ export default function GroupDetail() {
       </div>
 
       {expenseOpen && <ExpenseModal group={{ ...group, members }} onClose={() => setExpenseOpen(false)} onCreated={load} />}
-      {recurringOpen && <RecurringModal group={{ ...group, members }} onClose={() => setRecurringOpen(false)} onCreated={load} />}
+      {recurringOpen && <RecurringModal key={recurringDraft ? `${recurringDraft.title}-${recurringDraft.start_date}` : 'new'} group={{ ...group, members }} initialValues={recurringDraft} onClose={() => setRecurringOpen(false)} onCreated={load} />}
+      {receiptExpense && <ReceiptModal expense={receiptExpense} group={group} onClose={() => setReceiptExpense(null)} onUpdated={load} />}
       {settlement !== undefined && <SettleModal group={{ ...group, members }} suggestion={settlement} onClose={() => setSettlement(undefined)} onCreated={load} />}
     </div>
   );

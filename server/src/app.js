@@ -8,9 +8,11 @@ import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { rateLimit } from './middleware/rateLimit.js';
 import authRoutes from './routes/auth.js';
 import dashboardRoutes from './routes/dashboard.js';
+import budgetsRoutes from './routes/budgets.js';
 import expensesRoutes from './routes/expenses.js';
 import groupsRoutes from './routes/groups.js';
 import recurringRoutes from './routes/recurring.js';
+import receiptsRoutes from './routes/receipts.js';
 import settlementsRoutes from './routes/settlements.js';
 import workspaceRoutes from './routes/workspaces.js';
 
@@ -38,7 +40,7 @@ app.use(
     },
   }),
 );
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/health', (_req, res) => {
   const tables = getDb().prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(plain);
@@ -59,7 +61,9 @@ app.use('/api/auth', authRoutes);
 app.use('/api', workspaceRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/groups', groupsRoutes);
+app.use('/api', budgetsRoutes);
 app.use('/api', expensesRoutes);
+app.use('/api', receiptsRoutes);
 app.use('/api', recurringRoutes);
 app.use('/api', settlementsRoutes);
 app.use('/api', notFoundHandler);

@@ -8,6 +8,7 @@ import { calculateSplits } from '../services/splits.js';
 import { recordExpenseEntries, reverseExpense } from '../services/ledger.js';
 import { recordAudit } from '../services/audit.js';
 import { notifyGroup } from '../services/notifications.js';
+import { notifyBudgetAlerts } from '../services/budgets.js';
 import { getIdempotentResponse, getIdempotencyKey, storeIdempotentResponse } from '../services/idempotency.js';
 import { paginate } from '../utils/pagination.js';
 import { canManageGroup, findMember, getExpenses, getGroupForUser, getMembers, transaction } from './helpers.js';
@@ -89,6 +90,7 @@ router.post('/groups/:id/expenses', (req, res) => {
       body: `${req.user.name} added “${title}”.`,
       data: { group_id: groupId, expense_id: id },
     });
+    notifyBudgetAlerts(tx, { groupId, workspaceId: req.workspace.id, expenseDate });
 
     const created = plain(tx.prepare('SELECT * FROM expenses WHERE id = ?').get(id));
     const body = { expense: { ...created, splits } };
