@@ -84,17 +84,21 @@ export default function GroupDetail() {
     const groupSlug = group.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `group-${group.id}`;
     const filename = `fairsplit-${groupSlug}-${today()}.csv`;
     const file = typeof File === 'undefined' ? null : new File([csv], filename, { type: 'text/csv;charset=utf-8' });
+    let sharingBlocked = false;
 
-    if (file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+    if (file && navigator.share) {
       try {
-        await navigator.share({
-          files: [file],
-          title: `${group.name} expense export`,
-        });
+        if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: `${group.name} expense export`,
+          });
+          return;
+        }
       } catch (exportError) {
-        if (exportError.name !== 'AbortError') toast(exportError.message || 'Could not share the CSV file', 'error');
+        if (exportError.name === 'AbortError') return;
+        sharingBlocked = true;
       }
-      return;
     }
 
     try {
@@ -106,7 +110,7 @@ export default function GroupDetail() {
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast('Group CSV downloaded');
+      toast(sharingBlocked ? 'File sharing was blocked; CSV downloaded instead' : 'Group CSV downloaded');
     } catch (exportError) {
       toast(exportError.message || 'Could not download the CSV file', 'error');
     }
