@@ -14,6 +14,36 @@ export default function ExpenseRow({ expense, onDelete, onReceipt, showGroup = f
           {showGroup && expense.group_name ? ` · ${expense.group_name}` : ''}
         </span>
         {expense.note && <em>{expense.note}</em>}
+        {expense.items?.length > 0 && (
+          <details className="expense-row__itemized">
+            <summary>{expense.items.length} items · View breakdown</summary>
+            <div className="expense-row__itemized-body">
+              {expense.items.map((item) => (
+                <div className="expense-row__itemized-line" key={item.id}>
+                  <span>
+                    <strong>{item.description}</strong>
+                    <small>{item.shares.map((share) => `${share.member_name} · ${money(share.amount, { currency })}`).join(', ')}</small>
+                  </span>
+                  <strong>{money(item.amount, { currency })}</strong>
+                </div>
+              ))}
+              {(expense.tax_amount > 0 || expense.tip_amount > 0) && (
+                <p className="expense-row__itemized-extras">
+                  {expense.tax_amount > 0 ? `Tax ${money(expense.tax_amount, { currency })}` : ''}
+                  {expense.tax_amount > 0 && expense.tip_amount > 0 ? ' · ' : ''}
+                  {expense.tip_amount > 0 ? `Tip ${money(expense.tip_amount, { currency })}` : ''}
+                  {' · allocated by item subtotal'}
+                </p>
+              )}
+              <div className="expense-row__itemized-shares">
+                <span>Final shares</span>
+                {expense.splits.map((split) => (
+                  <strong key={split.member_id}>{split.member_name}: {money(split.amount, { currency })}</strong>
+                ))}
+              </div>
+            </div>
+          </details>
+        )}
       </div>
       <span className="chip chip--soft">{expense.splits?.length || 0} way split</span>
       <strong className="expense-row__amount">{money(expense.amount, { currency })}</strong>

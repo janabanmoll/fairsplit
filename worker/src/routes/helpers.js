@@ -67,13 +67,57 @@ export function getExpenses(groupId) {
     .all(groupId)
     .map(plain);
 
+  const itemRows = db
+    .prepare(
+      `SELECT i.id, i.expense_id, i.description, i.amount, i.position
+       FROM expense_items i
+       JOIN expenses e ON e.id = i.expense_id
+       WHERE e.group_id = ? AND e.reversed_at IS NULL
+       ORDER BY i.position, i.id`,
+    )
+    .all(groupId)
+    .map(plain);
+
+  const itemSplitRows = db
+    .prepare(
+      `SELECT s.item_id, s.member_id, s.amount, m.name AS member_name
+       FROM expense_item_splits s
+       JOIN members m ON m.id = s.member_id
+       JOIN expense_items i ON i.id = s.item_id
+       JOIN expenses e ON e.id = i.expense_id
+       WHERE e.group_id = ? AND e.reversed_at IS NULL`,
+    )
+    .all(groupId)
+    .map(plain);
+
   const byExpense = new Map();
   for (const split of splitRows) {
     if (!byExpense.has(split.expense_id)) byExpense.set(split.expense_id, []);
     byExpense.get(split.expense_id).push(split);
   }
 
-  return expenses.map((expense) => ({ ...expense, splits: byExpense.get(expense.id) || [] }));
+  const byItem = new Map();
+  for (const split of itemSplitRows) {
+    if (!byItem.has(split.item_id)) byItem.set(split.item_id, []);
+    byItem.get(split.item_id).push(split);
+  }
+
+  const itemsByExpense = new Map();
+  for (const item of itemRows) {
+    if (!itemsByExpense.has(item.expense_id)) itemsByExpense.set(item.expense_id, []);
+    itemsByExpense.get(item.expense_id).push({
+      id: item.id,
+      description: item.description,
+      amount: item.amount,
+      shares: byItem.get(item.id) || [],
+    });
+  }
+
+  return expenses.map((expense) => ({
+    ...expense,
+    splits: byExpense.get(expense.id) || [],
+    items: itemsByExpense.get(expense.id) || [],
+  }));
 }
 
 /** All unreversed settlements, newest first. Balances must use every row. */

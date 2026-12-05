@@ -30,7 +30,7 @@ Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relati
 
 - Email-verified JWT authentication with hashed passwords, password recovery, TOTP two-factor authentication with one-time recovery codes, and revocable sessions
 - Groups with registered members or guests, invite codes and join-by-code
-- Expenses with three split modes: **equally**, **exact amounts**, **percentages**
+- Expenses with **equal**, **exact amount**, **percentage**, and **itemized** splits; assign line items to members and allocate tax/tip proportionally
 - **Monthly group budgets** — total or category limits with live progress and one-time alerts at 80% and 100%
 - **Receipt photos** — one compressed JPEG per expense, private to group members and capped at 900 KB per image / 20 MB per group
 - **Recurring expenses** — weekly/monthly/yearly schedules that materialise exact-split expenses idempotently, with pause/resume and catch-up runs
