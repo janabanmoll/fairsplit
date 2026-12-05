@@ -164,6 +164,17 @@ Google sign-in is optional. Create a Google OAuth **Web application** client ID,
 
 ### Deploy / update
 
+Pushing or merging into `main` runs the CI workflow. After tests and the client build pass, CI automatically deploys both the Worker (including its SPA assets) and the standalone Pages site.
+
+Configure these GitHub Actions repository secrets once:
+
+| Secret | Purpose |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | API token with permission to edit the Worker and deploy Pages |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account that owns the Worker and Pages project |
+
+The existing `JWT_SECRET` and `JOBS_TOKEN` remain Cloudflare Worker secrets and do not need to be added to GitHub.
+
 ```powershell
 cd D:\codesss\fairsplit\worker
 npm install
@@ -176,6 +187,8 @@ npx wrangler tail                        # live logs
 The deploy command builds `client/dist` first; Cloudflare serves the SPA and routes `/api/*` to the Worker. Set `APP_URL` and `ALLOWED_ORIGINS` in `worker/wrangler.toml` to the production origin before deploying a custom domain. `wrangler.toml` schedules `*/15 * * * *`; the cron calls `POST /api/internal/jobs` with `JOBS_TOKEN`, which runs due recurring expenses, queue-eligible weekly digests and outbox delivery inside the Durable Object. Secrets are encrypted and intentionally not stored in the repository. If Wrangler reports that the binding name is already in use, run `npx wrangler versions secret put JWT_SECRET`, then deploy the returned version with `npx wrangler versions deploy <version-id>@100 -y`.
 
 ### Deploy the Pages frontend
+
+Pages is deployed automatically by CI on pushes to `main`. For a manual deployment:
 
 ```powershell
 cd D:\codesss\fairsplit
