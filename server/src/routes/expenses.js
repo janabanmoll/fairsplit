@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { getDb, plain } from '../db/index.js';
 import { authRequired } from '../middleware/auth.js';
 import { workspaceContext } from '../middleware/workspace.js';
-import { conflict, forbidden, notFound } from '../utils/errors.js';
+import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { integer, isoDate, oneOf, str } from '../utils/validate.js';
 import { calculateSplits } from '../services/splits.js';
+import { calculateItemizedExpense } from '../services/itemizedExpenses.js';
 import { recordExpenseEntries, reverseExpense } from '../services/ledger.js';
 import { recordAudit } from '../services/audit.js';
 import { notifyGroup } from '../services/notifications.js';
@@ -46,19 +47,44 @@ router.post('/groups/:id/expenses', (req, res) => {
 
   const members = getMembers(groupId);
   const allowedIds = new Set(members.map((member) => member.id));
-  const splits = calculateSplits(amount, req.body?.split_mode, req.body?.splits, allowedIds);
+  const splitMode = oneOf(req.body?.split_mode, ['equal', 'amounts', 'percent', 'items'], 'Split mode');
+  const itemized = splitMode === 'items'
+    ? calculateItemizedExpense(req.body?.items, req.body?.tax_amount, req.body?.tip_amount, allowedIds)
+    : null;
+  if (itemized && itemized.amount !== amount) {
+    throw badRequest('Expense amount must equal the item subtotal plus tax and tip');
+  }
+  const splits = itemized?.splits || calculateSplits(amount, splitMode, req.body?.splits, allowedIds);
+  const taxAmount = itemized?.tax_amount || 0;
+  const tipAmount = itemized?.tip_amount || 0;
 
   const expense = transaction((tx) => {
     const result = tx
       .prepare(
-        `INSERT INTO expenses (group_id, payer_id, title, amount, category, expense_date, note, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO expenses (group_id, payer_id, title, amount, category, expense_date, note, tax_amount, tip_amount, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(groupId, payerId, title, amount, category, expenseDate, note, req.user.id);
+      .run(groupId, payerId, title, amount, category, expenseDate, note, taxAmount, tipAmount, req.user.id);
     const id = Number(result.lastInsertRowid);
 
     const insertSplit = tx.prepare('INSERT INTO expense_splits (expense_id, member_id, amount) VALUES (?, ?, ?)');
     for (const split of splits) insertSplit.run(id, split.member_id, split.amount);
+
+    const storedItems = [];
+    if (itemized) {
+      const insertItem = tx.prepare(
+        'INSERT INTO expense_items (expense_id, description, amount, position) VALUES (?, ?, ?, ?)',
+      );
+      const insertItemSplit = tx.prepare(
+        'INSERT INTO expense_item_splits (item_id, member_id, amount) VALUES (?, ?, ?)',
+      );
+      itemized.items.forEach((item, position) => {
+        const itemResult = insertItem.run(id, item.description, item.amount, position);
+        const itemId = Number(itemResult.lastInsertRowid);
+        for (const share of item.shares) insertItemSplit.run(itemId, share.member_id, share.amount);
+        storedItems.push({ id: itemId, ...item });
+      });
+    }
 
     recordExpenseEntries(tx, {
       workspaceId: req.workspace.id,
@@ -78,7 +104,7 @@ router.post('/groups/:id/expenses', (req, res) => {
       action: 'expense.created',
       targetType: 'expense',
       targetId: id,
-      metadata: { group_id: groupId, title, amount, category, split_mode: req.body?.split_mode },
+      metadata: { group_id: groupId, title, amount, category, split_mode: splitMode },
       ipAddress: req.ip,
     });
     notifyGroup(tx, {
@@ -93,7 +119,7 @@ router.post('/groups/:id/expenses', (req, res) => {
     notifyBudgetAlerts(tx, { groupId, workspaceId: req.workspace.id, expenseDate });
 
     const created = plain(tx.prepare('SELECT * FROM expenses WHERE id = ?').get(id));
-    const body = { expense: { ...created, splits } };
+    const body = { expense: { ...created, splits, items: storedItems } };
     storeIdempotentResponse(tx, req.workspace.id, idempotencyKey, endpoint, 201, body);
     return body;
   });

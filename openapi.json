@@ -72,7 +72,27 @@
         "properties": {
           "member_id": { "type": "integer" },
           "value": { "type": "number", "description": "Exact amount in the group's minor currency units or percentage, depending on split_mode" },
-          "amount": { "type": "integer", "description": "Computed share in the group's minor currency units" }
+          "amount": { "type": "integer", "description": "Computed share in the group's minor currency units" },
+          "member_name": { "type": "string" }
+        }
+      },
+      "ItemizedExpenseItem": {
+        "type": "object",
+        "required": ["description", "amount", "member_ids"],
+        "properties": {
+          "description": { "type": "string", "maxLength": 120 },
+          "amount": { "type": "integer", "minimum": 1, "description": "Line-item amount in minor currency units" },
+          "member_ids": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer" } }
+        }
+      },
+      "ExpenseItem": {
+        "type": "object",
+        "required": ["id", "description", "amount", "shares"],
+        "properties": {
+          "id": { "type": "integer" },
+          "description": { "type": "string" },
+          "amount": { "type": "integer" },
+          "shares": { "type": "array", "items": { "$ref": "#/components/schemas/Split" } }
         }
       },
       "Expense": {
@@ -84,12 +104,15 @@
           "payer_id": { "type": "integer" },
           "title": { "type": "string" },
           "amount": { "type": "integer" },
+          "tax_amount": { "type": "integer", "minimum": 0 },
+          "tip_amount": { "type": "integer", "minimum": 0 },
           "category": { "type": "string" },
           "expense_date": { "type": "string", "format": "date" },
           "note": { "type": "string" },
           "recurring_id": { "type": ["integer", "null"] },
           "reversed_at": { "type": ["string", "null"] },
-          "splits": { "type": "array", "items": { "$ref": "#/components/schemas/Split" } }
+          "splits": { "type": "array", "items": { "$ref": "#/components/schemas/Split" } },
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/ExpenseItem" } }
         }
       },
       "GroupBudget": {
@@ -422,7 +445,7 @@
       },
       "post": {
         "tags": ["Expenses"],
-        "summary": "Add an expense with exact integer splits",
+        "summary": "Add an expense with equal, exact, percentage, or itemized splits",
         "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
         "requestBody": {
@@ -431,7 +454,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["title", "amount", "expense_date", "payer_id", "split_mode", "splits"],
+                "required": ["title", "amount", "expense_date", "payer_id", "split_mode"],
                 "properties": {
                   "title": { "type": "string" },
                   "amount": { "type": "integer" },
@@ -439,8 +462,11 @@
                   "expense_date": { "type": "string", "format": "date" },
                   "note": { "type": "string" },
                   "payer_id": { "type": "integer" },
-                  "split_mode": { "type": "string", "enum": ["equal", "amounts", "percent"] },
-                  "splits": { "type": "array", "items": { "$ref": "#/components/schemas/Split" } }
+                  "split_mode": { "type": "string", "enum": ["equal", "amounts", "percent", "items"] },
+                  "splits": { "type": "array", "items": { "$ref": "#/components/schemas/Split" }, "description": "Required for equal, amounts, and percent modes" },
+                  "items": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ItemizedExpenseItem" }, "description": "Required for items mode" },
+                  "tax_amount": { "type": "integer", "minimum": 0, "description": "Tax in minor currency units; allocated proportionally to item subtotals" },
+                  "tip_amount": { "type": "integer", "minimum": 0, "description": "Tip in minor currency units; allocated proportionally to item subtotals" }
                 }
               }
             }

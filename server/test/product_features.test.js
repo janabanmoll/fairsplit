@@ -687,3 +687,94 @@ test('receipt uploads are bounded, private to group members and removable', asyn
   });
   assert.equal(empty.body.receipt, null);
 });
+
+test('itemized expenses persist line assignments and allocate tax and tip proportionally', async () => {
+  getDb().prepare('DELETE FROM rate_limits').run();
+  const account = await createAccount('Itemized Owner', 'itemized-owner@test.dev');
+  const group = await request('/api/groups', {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { name: 'Itemized Group' },
+  });
+  const groupId = group.body.group.id;
+  const ownerId = group.body.group.my_member_id;
+  const guest = await request(`/api/groups/${groupId}/members`, {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { name: 'Shared Item Guest' },
+  });
+  const guestId = guest.body.member.id;
+  const today = new Date().toISOString().slice(0, 10);
+
+  const created = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: {
+      title: 'Dinner bill',
+      amount: 1800,
+      category: 'food',
+      expense_date: today,
+      payer_id: ownerId,
+      split_mode: 'items',
+      items: [
+        { description: 'Shared meal', amount: 1000, member_ids: [ownerId, guestId] },
+        { description: 'Drink', amount: 500, member_ids: [guestId] },
+      ],
+      tax_amount: 150,
+      tip_amount: 150,
+    },
+  });
+
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body.expense.splits.map(({ member_id, amount }) => ({ member_id, amount })), [
+    { member_id: ownerId, amount: 600 },
+    { member_id: guestId, amount: 1200 },
+  ]);
+  assert.equal(created.body.expense.items.length, 2);
+
+  const listed = await request(`/api/groups/${groupId}/expenses`, {
+    token: account.token,
+    workspaceId: account.workspaceId,
+  });
+  const stored = listed.body.expenses.find((expense) => expense.id === created.body.expense.id);
+  assert.equal(stored.tax_amount, 150);
+  assert.equal(stored.tip_amount, 150);
+  assert.deepEqual(stored.items.map((item) => item.description), ['Shared meal', 'Drink']);
+  assert.deepEqual(stored.splits.map(({ member_id, amount }) => ({ member_id, amount })), [
+    { member_id: ownerId, amount: 600 },
+    { member_id: guestId, amount: 1200 },
+  ]);
+
+  const mismatchedTotal = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: {
+      title: 'Wrong total',
+      amount: 1801,
+      expense_date: today,
+      payer_id: ownerId,
+      split_mode: 'items',
+      items: [{ description: 'Meal', amount: 1800, member_ids: [ownerId] }],
+    },
+  });
+  assert.equal(mismatchedTotal.status, 400);
+
+  const outsideMember = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: {
+      title: 'Outside member',
+      amount: 100,
+      expense_date: today,
+      payer_id: ownerId,
+      split_mode: 'items',
+      items: [{ description: 'Meal', amount: 100, member_ids: [999999] }],
+    },
+  });
+  assert.equal(outsideMember.status, 400);
+});
