@@ -37,6 +37,7 @@ Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relati
 - **Recurring suggestions** — spot recent repeated expenses and review an editable schedule suggestion
 - Live per-member and per-group balances, expense search and category filters
 - **Greedy debt simplification** — settlements in at most `n − 1` transfers
+- **UPI settlement links** — save your UPI ID and let debtors open their UPI app with the creditor, INR amount and settlement note prefilled; payments are recorded manually in FairSplit
 - Record payments ("settle up"), send a rate-limited reminder to a member who owes you, view history, and **reverse** expenses/payments without destroying history
 - Dashboard with summary cards, category chart and recent activity
 - Responsive UI (desktop sidebar → mobile drawer), loading/empty/error states, toasts
@@ -296,8 +297,8 @@ All `/api` routes except `auth`, `health` and invitation acceptance require `Aut
 ```text
 POST   /api/auth/register | /api/auth/login | /api/auth/google
 GET    /api/auth/me
-GET    /api/auth/2fa/status               POST   /api/auth/2fa/setup
-POST   /api/auth/2fa/enable|disable|recovery-codes
+GET|PATCH /api/auth/payment-details       GET    /api/auth/2fa/status
+POST   /api/auth/2fa/setup                POST   /api/auth/2fa/enable|disable|recovery-codes
 GET|POST /api/workspaces                   GET|PATCH /api/workspace
 GET|PATCH /api/workspace/members
 DELETE /api/workspace/members/:userId      GET|POST /api/workspace/invitations

@@ -29,6 +29,29 @@ function inviteCode() {
   return Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
 }
 
+function addCurrentUserUpiIds(suggestions, groupId, myMemberId, currency) {
+  const payableSuggestions = suggestions.filter((suggestion) => suggestion.from_id === myMemberId);
+  if (currency !== 'INR' || payableSuggestions.length === 0) return suggestions;
+
+  const upiIdsByMember = new Map(
+    getDb()
+      .prepare(
+        `SELECT m.id, u.upi_id
+         FROM members m
+         LEFT JOIN users u ON u.id = m.user_id
+         WHERE m.group_id = ?`,
+      )
+      .all(groupId)
+      .map((member) => [member.id, member.upi_id]),
+  );
+
+  return suggestions.map((suggestion) => (
+    suggestion.from_id === myMemberId
+      ? { ...suggestion, to_upi_id: upiIdsByMember.get(suggestion.to_id) || '' }
+      : suggestion
+  ));
+}
+
 router.get('/', (req, res) => {
   const db = getDb();
   const groups = db
@@ -145,7 +168,12 @@ router.post('/join', (req, res) => {
 router.get('/:id', (req, res) => {
   const groupId = Number(req.params.id);
   const group = getGroupForUser(groupId, req);
-  res.json({ group, ...getGroupData(groupId) });
+  const data = getGroupData(groupId);
+  res.json({
+    group,
+    ...data,
+    suggestions: addCurrentUserUpiIds(data.suggestions, groupId, group.my_member_id, group.currency),
+  });
 });
 
 router.post('/:id/members', (req, res) => {
@@ -233,8 +261,11 @@ router.get('/:id/balances', (req, res) => {
 
 router.get('/:id/suggestions', (req, res) => {
   const groupId = Number(req.params.id);
-  getGroupForUser(groupId, req);
-  res.json({ suggestions: getGroupData(groupId).suggestions });
+  const group = getGroupForUser(groupId, req);
+  const { suggestions } = getGroupData(groupId);
+  res.json({
+    suggestions: addCurrentUserUpiIds(suggestions, groupId, group.my_member_id, group.currency),
+  });
 });
 
 router.get('/:id/settlements', (req, res) => {

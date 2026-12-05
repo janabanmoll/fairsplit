@@ -172,7 +172,15 @@
           "from_name": { "type": "string" },
           "to_id": { "type": "integer" },
           "to_name": { "type": "string" },
-          "amount": { "type": "integer" }
+          "amount": { "type": "integer" },
+          "to_upi_id": { "type": "string", "description": "Creditor UPI ID, returned only for the signed-in debtor in INR groups" }
+        }
+      },
+      "PaymentDetails": {
+        "type": "object",
+        "required": ["upi_id"],
+        "properties": {
+          "upi_id": { "type": "string", "maxLength": 129, "description": "Empty string when no UPI ID is configured" }
         }
       }
     }
@@ -304,6 +312,43 @@
         "summary": "Reset a password using a token",
         "security": [],
         "responses": { "200": { "description": "Password changed" }, "400": { "description": "Invalid or expired token" } }
+      }
+    },
+    "/api/auth/payment-details": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "Read the signed-in user's UPI payment details",
+        "responses": {
+          "200": {
+            "description": "Saved payment details",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentDetails" } } }
+          }
+        }
+      },
+      "patch": {
+        "tags": ["Auth"],
+        "summary": "Save or clear the signed-in user's UPI ID",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["upi_id"],
+                "properties": {
+                  "upi_id": { "type": "string", "maxLength": 129, "description": "Use an empty string to remove the saved UPI ID" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated payment details",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentDetails" } } }
+          },
+          "400": { "description": "Invalid UPI ID" }
+        }
       }
     },
     "/api/auth/2fa/status": {

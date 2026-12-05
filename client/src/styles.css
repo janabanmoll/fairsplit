@@ -198,6 +198,7 @@ strong { font-weight: 650; }
 .form-actions { display: flex; justify-content: flex-end; gap: 10px; padding-top: 4px; }
 .inline-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 14px; align-items: end; }
 .inline-form .button { margin-bottom: 1px; }
+.payment-details-form { grid-template-columns: minmax(0, 1fr) auto; }
 .filter-row { display: flex; gap: 10px; margin-bottom: 14px; }
 .filter-row input { flex: 1; }
 .filter-row select { width: 180px; }

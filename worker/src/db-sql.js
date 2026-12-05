@@ -51,5 +51,9 @@ export const MIGRATIONS = [
   {
     "name": "012_itemized_expenses.sql",
     "sql": "ALTER TABLE expenses\r\n  ADD COLUMN tax_amount INTEGER NOT NULL DEFAULT 0 CHECK (tax_amount >= 0);\r\n\r\nALTER TABLE expenses\r\n  ADD COLUMN tip_amount INTEGER NOT NULL DEFAULT 0 CHECK (tip_amount >= 0);\r\n\r\nCREATE TABLE IF NOT EXISTS expense_items (\r\n  id          INTEGER PRIMARY KEY AUTOINCREMENT,\r\n  expense_id  INTEGER NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,\r\n  description TEXT    NOT NULL,\r\n  amount      INTEGER NOT NULL CHECK (amount > 0),\r\n  position    INTEGER NOT NULL CHECK (position >= 0),\r\n  UNIQUE (expense_id, position)\r\n);\r\n\r\nCREATE TABLE IF NOT EXISTS expense_item_splits (\r\n  item_id   INTEGER NOT NULL REFERENCES expense_items(id) ON DELETE CASCADE,\r\n  member_id INTEGER NOT NULL REFERENCES members(id),\r\n  amount    INTEGER NOT NULL CHECK (amount >= 0),\r\n  PRIMARY KEY (item_id, member_id)\r\n);\r\n\r\nCREATE INDEX IF NOT EXISTS idx_expense_items_expense_position\r\n  ON expense_items(expense_id, position);\r\n"
+  },
+  {
+    "name": "013_upi_payment_details.sql",
+    "sql": "ALTER TABLE users\r\n  ADD COLUMN upi_id TEXT NOT NULL DEFAULT '';\r\n"
   }
 ];

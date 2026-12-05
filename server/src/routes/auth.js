@@ -10,6 +10,7 @@ import { transaction } from './helpers.js';
 import { config } from '../config.js';
 import { createPersonalWorkspace } from '../services/workspaces.js';
 import { GoogleIdentityError, verifyGoogleIdentityToken } from '../../../shared/googleIdentity.js';
+import { isValidUpiId } from '../../../shared/upi.js';
 import { appUrl, escapeHtml, sendTransactionalEmail } from '../services/email.js';
 import {
   generateBackupCodes,
@@ -399,6 +400,21 @@ router.post('/2fa/recovery-codes', authRequired, (req, res) => {
 
 router.get('/me', authRequired, (req, res) => {
   res.json({ user: req.user });
+});
+
+router.get('/payment-details', authRequired, (req, res) => {
+  const user = plain(getDb().prepare('SELECT upi_id FROM users WHERE id = ?').get(req.user.id));
+  res.json({ upi_id: user.upi_id });
+});
+
+router.patch('/payment-details', authRequired, (req, res) => {
+  const rawUpiId = req.body?.upi_id;
+  if (typeof rawUpiId !== 'string') throw badRequest('UPI ID must be text');
+  const upiId = rawUpiId.trim();
+  if (upiId && !isValidUpiId(upiId)) throw badRequest('Enter a valid UPI ID, such as name@bank');
+
+  getDb().prepare('UPDATE users SET upi_id = ? WHERE id = ?').run(upiId, req.user.id);
+  res.json({ upi_id: upiId });
 });
 
 router.post('/revoke-all', authRequired, (req, res) => {
