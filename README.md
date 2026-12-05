@@ -38,6 +38,7 @@ Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relati
 - Live per-member and per-group balances, expense search and category filters
 - **Greedy debt simplification** — settlements in at most `n − 1` transfers
 - **UPI settlement links** — save your UPI ID and let debtors open their UPI app with the creditor, INR amount and settlement note prefilled; payments are recorded manually in FairSplit
+- **Group CSV export** — download current expenses and settlements with one row per record and a separate share column for each member
 - Record payments ("settle up"), send a rate-limited reminder to a member who owes you, view history, and **reverse** expenses/payments without destroying history
 - Dashboard with summary cards, category chart and recent activity
 - Responsive UI (desktop sidebar → mobile drawer), loading/empty/error states, toasts

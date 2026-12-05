@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Bell, CalendarClock, Check, Copy, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, CalendarClock, Check, Copy, Download, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { CATEGORIES, dateLabel, money, today } from '../lib/format.js';
+import { buildGroupCsv } from '../../../shared/groupCsv.js';
 import { findRecurringSuggestions } from '../lib/recurringSuggestions.js';
 import { useToast } from '../context/ToastContext.jsx';
 import Avatar from '../components/Avatar.jsx';
@@ -68,6 +69,46 @@ export default function GroupDetail() {
       toast('Invite code copied');
     } catch {
       toast('Select and copy the code manually', 'error');
+    }
+  }
+
+  async function exportCsv() {
+    let csv;
+    try {
+      csv = buildGroupCsv({ group, members, expenses, settlements });
+    } catch (exportError) {
+      toast(exportError.message, 'error');
+      return;
+    }
+
+    const groupSlug = group.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `group-${group.id}`;
+    const filename = `fairsplit-${groupSlug}-${today()}.csv`;
+    const file = typeof File === 'undefined' ? null : new File([csv], filename, { type: 'text/csv;charset=utf-8' });
+
+    if (file && navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: `${group.name} expense export`,
+        });
+      } catch (exportError) {
+        if (exportError.name !== 'AbortError') toast(exportError.message || 'Could not share the CSV file', 'error');
+      }
+      return;
+    }
+
+    try {
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('Group CSV downloaded');
+    } catch (exportError) {
+      toast(exportError.message || 'Could not download the CSV file', 'error');
     }
   }
 
@@ -183,6 +224,7 @@ export default function GroupDetail() {
           <button type="button" className="button button--ghost" onClick={() => setAddingMember((value) => !value)}><UserPlus size={17} /> Add member</button>
           <button type="button" className="button button--ghost" onClick={() => { setRecurringDraft(null); setRecurringOpen(true); }}><Repeat size={17} /> Recurring</button>
           <button type="button" className="button button--ghost" onClick={() => setSettlement(suggestions[0] || null)}><Check size={17} /> Settle up</button>
+          <button type="button" className="button button--ghost" onClick={exportCsv} title="Export active expenses, settlements, and member shares"><Download size={17} /> Export CSV</button>
           <button type="button" className="button button--primary" onClick={() => setExpenseOpen(true)}><Plus size={17} /> Add expense</button>
         </div>
       </section>
