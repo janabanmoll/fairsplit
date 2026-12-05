@@ -25,3 +25,9 @@ test('detects the Windows app bridge', () => {
     else globalThis.window = previousWindow;
   }
 });
+
+test('detects Android and iOS app builds', () => {
+  assert.equal(isNativeApp('android'), true);
+  assert.equal(isNativeApp('ios'), true);
+  assert.equal(isNativeApp('web'), false);
+});

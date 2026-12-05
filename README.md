@@ -31,10 +31,13 @@ Built as a CV project using **HTML, CSS, JavaScript, React, Node.js and Express*
 - Email-verified JWT authentication with hashed passwords, password recovery, TOTP two-factor authentication with one-time recovery codes, and revocable sessions
 - Groups with registered members or guests, invite codes and join-by-code
 - Expenses with three split modes: **equally**, **exact amounts**, **percentages**
+- **Monthly group budgets** — total or category limits with live progress and one-time alerts at 80% and 100%
+- **Receipt photos** — one compressed JPEG per expense, private to group members and capped at 900 KB per image / 20 MB per group
 - **Recurring expenses** — weekly/monthly/yearly schedules that materialise exact-split expenses idempotently, with pause/resume and catch-up runs
+- **Recurring suggestions** — spot recent repeated expenses and review an editable schedule suggestion
 - Live per-member and per-group balances, expense search and category filters
 - **Greedy debt simplification** — settlements in at most `n − 1` transfers
-- Record payments ("settle up"), view history, and **reverse** expenses/payments without destroying history
+- Record payments ("settle up"), send a rate-limited reminder to a member who owes you, view history, and **reverse** expenses/payments without destroying history
 - Dashboard with summary cards, category chart and recent activity
 - Responsive UI (desktop sidebar → mobile drawer), loading/empty/error states, toasts
 
@@ -59,7 +62,7 @@ Built as a CV project using **HTML, CSS, JavaScript, React, Node.js and Express*
 - **Account recovery** — email verification and password reset use one-use, expiring tokens stored only as SHA-256 hashes
 - **TOTP 2FA** — HMAC-SHA1 authenticator secrets, ±1-step clock drift tolerance and hashed single-use recovery codes
 - **OpenAPI contract** — a checked-in contract validated in CI on every push
-- Automated tests covering balances, splits, full API flows, workspaces, password recovery, hardening, recurring schedules, outbox delivery and 2FA
+- Automated tests covering balances, splits, budgets, reminders, receipt access, recurring schedules, full API flows, workspaces, recovery, hardening, outbox delivery and 2FA
 
 ## Tech stack
 
@@ -183,7 +186,7 @@ npx wrangler pages deploy client/dist --project-name fairsplit --branch main
 
 The production alias is `https://fairsplit-e3w.pages.dev`. `client/public/_redirects` must stay absent: the Worker already uses `not_found_handling = "single-page-application"`, and a `/* /index.html 200` rule makes Workers asset deploys fail with an infinite-redirect error. Cloudflare Pages also falls back to `index.html` automatically when no `404.html` is present.
 
-The Android APK and Windows installer are public GitHub release assets in [`janabanmoll/fairsplit-downloads`](https://github.com/janabanmoll/fairsplit-downloads/releases). The standalone download page is at https://janabanmoll.github.io/fairsplit-downloads/. The download page points to the latest release; keep the asset names `fairsplit-android.apk` and `FairSplit-Setup.exe` when publishing updates. iOS remains unavailable until Apple signing and TestFlight setup is completed.
+The Android APK and Windows installer are public GitHub release assets in [`janabanmoll/fairsplit-downloads`](https://github.com/janabanmoll/fairsplit-downloads/releases). The standalone download page is at https://janabanmoll.github.io/fairsplit-downloads/. The download page points to the latest release; keep the asset names `fairsplit-android.apk` and `FairSplit-Setup.exe` when publishing updates. iOS App Store distribution requires Apple signing, an App Store Connect listing, and Apple's review and approval.
 
 For local Worker testing:
 
@@ -251,11 +254,13 @@ Every user can create unlimited workspaces, groups, members and expenses. Worksp
 
 The public `/downloads` page links to the Android APK and Windows installer. Native builds run online in GitHub Actions; nothing needs to be installed on a developer's computer to build them. Pushes build Android, Windows and iOS simulator test artifacts. Android and Windows downloads are published as assets in the public GitHub releases repository.
 
-The downloads route and its navigation links are hidden inside the installed Android and Windows apps. The public website download page remains available to people who have not installed the app.
+The downloads route and its navigation links are hidden inside the installed Android, iOS and Windows apps. The public website download page remains available to people who have not installed the app.
+
+Web group features include monthly total/category budgets, in-app/email alerts at 80% and 100%, manual settlement reminders (limited to one per debtor/creditor pair per 24 hours), and suggestions when a similarly priced expense repeats on a weekly, monthly or yearly cadence. Each expense can have one compressed JPEG receipt. Receipts are stored in the application database, limited to 900 KB per image and 20 MB per group, and only available to members of that group.
 
 - Android is built as an installable debug APK for testing. A persistent Android signing key is needed before distributing updateable production APKs.
 - Windows is packaged as an unsigned Electron installer. Windows may show a SmartScreen warning until the installer is code-signed.
-- iOS builds a simulator artifact on every run. TestFlight uploads run on version tags after the Apple signing and App Store Connect secrets listed below are configured. iOS installs are distributed through TestFlight, not a direct IPA download.
+- iOS builds a simulator artifact on every run. Version tags upload a signed iOS build to App Store Connect when the Apple signing and API secrets listed below are configured. Uploading does not publish the app: complete the App Store listing and submit it for Apple's review in App Store Connect. After approval, set the public listing URL for the downloads page. iOS installs are distributed through the App Store, not a direct IPA download.
 - The Electron app opens the hosted FairSplit service, so it requires an internet connection.
 
 Configure these GitHub repository **variables** for public downloads:
@@ -265,11 +270,11 @@ Configure these GitHub repository **variables** for public downloads:
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account that owns the downloads bucket |
 | `R2_BUCKET_NAME` | Publicly readable R2 bucket for app binaries |
 | `R2_PUBLIC_BASE_URL` | Public bucket URL without a trailing slash; set this as `VITE_DOWNLOADS_BASE_URL` in the Cloudflare Pages build environment too |
-| `IOS_TESTFLIGHT_URL` | Public TestFlight invitation URL after the beta is available; also set `VITE_IOS_TESTFLIGHT_URL` in the Pages build environment |
+| `IOS_APP_STORE_URL` | Public App Store listing URL after approval; also set `VITE_IOS_APP_STORE_URL` in the Pages build environment |
 
 Configure the R2 **secrets** `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` with an R2 token limited to the downloads bucket. The bucket must have public read access enabled. Tagging a version before these values are configured will fail the publishing job but will not affect ordinary build artifacts.
 
-For TestFlight, configure the GitHub secrets `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64`, `IOS_TEAM_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` and `APP_STORE_CONNECT_API_KEY_BASE64`. The iOS job is skipped until every secret is present. Never commit signing keys or provisioning profiles.
+For App Store uploads, configure the GitHub secrets `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64`, `IOS_TEAM_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` and `APP_STORE_CONNECT_API_KEY_BASE64`. Uploads run only for version tags and are skipped until every secret is present. Never commit signing keys or provisioning profiles.
 
 ## API overview
 

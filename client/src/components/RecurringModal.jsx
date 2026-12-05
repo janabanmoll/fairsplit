@@ -3,7 +3,7 @@ import { Repeat } from 'lucide-react';
 import Modal from './Modal.jsx';
 import Avatar from './Avatar.jsx';
 import { api } from '../lib/api.js';
-import { CATEGORIES, money, toMinorUnits, today } from '../lib/format.js';
+import { CATEGORIES, minorUnitsText, money, toMinorUnits, today } from '../lib/format.js';
 import { currencyFractionDigits } from '../../../shared/currencies.js';
 import { useToast } from '../context/ToastContext.jsx';
 
@@ -13,14 +13,14 @@ const FREQUENCIES = [
   { id: 'yearly', label: 'Every year' },
 ];
 
-export default function RecurringModal({ group, onClose, onCreated }) {
+export default function RecurringModal({ group, onClose, onCreated, initialValues = null }) {
   const toast = useToast();
-  const [title, setTitle] = useState('');
-  const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState('bills');
-  const [payerId, setPayerId] = useState(group.my_member_id || group.members[0]?.id);
-  const [frequency, setFrequency] = useState('monthly');
-  const [startDate, setStartDate] = useState(today());
+  const [title, setTitle] = useState(initialValues?.title || '');
+  const [amount, setAmount] = useState(initialValues ? minorUnitsText(initialValues.amount, group.currency || 'INR') : '');
+  const [category, setCategory] = useState(initialValues?.category || 'bills');
+  const [payerId, setPayerId] = useState(initialValues?.payer_id || group.my_member_id || group.members[0]?.id);
+  const [frequency, setFrequency] = useState(initialValues?.frequency || 'monthly');
+  const [startDate, setStartDate] = useState(initialValues?.start_date || today());
   const [endDate, setEndDate] = useState('');
   const [note, setNote] = useState('');
   const [selected, setSelected] = useState(() => new Set(group.members.map((member) => member.id)));

@@ -2,6 +2,7 @@ import { getDb, plain } from '../db/index.js';
 import { recordExpenseEntries } from './ledger.js';
 import { recordAudit } from './audit.js';
 import { notifyGroup } from './notifications.js';
+import { notifyBudgetAlerts } from './budgets.js';
 import { transaction } from '../routes/helpers.js';
 
 export const FREQUENCIES = ['weekly', 'monthly', 'yearly'];
@@ -131,6 +132,11 @@ function runSchedule(db, schedule, today) {
           title: `Recurring expense in ${group.name}`,
           body: `“${schedule.title}” was added automatically for ${next}.`,
           data: { group_id: schedule.group_id, expense_id: expenseId, recurring_id: schedule.id },
+        });
+        notifyBudgetAlerts(tx, {
+          groupId: schedule.group_id,
+          workspaceId: schedule.workspace_id,
+          expenseDate: next,
         });
         created += 1;
       }

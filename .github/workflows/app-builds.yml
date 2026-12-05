@@ -36,7 +36,7 @@ jobs:
         run: npm --prefix client run build
         env:
           VITE_FAIRSPLIT_RUNTIME: android
-          VITE_IOS_TESTFLIGHT_URL: ${{ vars.IOS_TESTFLIGHT_URL }}
+          VITE_IOS_APP_STORE_URL: ${{ vars.IOS_APP_STORE_URL }}
           VITE_GOOGLE_CLIENT_ID: ""
       - name: Create Android project
         working-directory: mobile
@@ -98,7 +98,8 @@ jobs:
       - name: Build web app for iOS
         run: npm --prefix client run build
         env:
-          VITE_IOS_TESTFLIGHT_URL: ${{ vars.IOS_TESTFLIGHT_URL }}
+          VITE_FAIRSPLIT_RUNTIME: ios
+          VITE_IOS_APP_STORE_URL: ${{ vars.IOS_APP_STORE_URL }}
           VITE_GOOGLE_CLIENT_ID: ""
       - name: Create and sync iOS project
         working-directory: mobile
@@ -124,8 +125,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  testflight-secrets:
-    name: Check TestFlight signing setup
+  app-store-secrets:
+    name: Check App Store signing setup
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     outputs:
@@ -151,13 +152,13 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::iOS simulator build is available; configure Apple signing secrets to upload to TestFlight."
+            echo "::notice::iOS simulator build is available; configure Apple signing secrets to upload to App Store Connect."
           fi
 
-  testflight:
-    name: Upload iOS app to TestFlight
-    if: needs.testflight-secrets.outputs.ready == 'true'
-    needs: testflight-secrets
+  app-store-connect:
+    name: Upload iOS app to App Store Connect
+    if: startsWith(github.ref, 'refs/tags/v') && needs.app-store-secrets.outputs.ready == 'true'
+    needs: app-store-secrets
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -169,7 +170,8 @@ jobs:
       - name: Build web app for iOS
         run: npm --prefix client run build
         env:
-          VITE_IOS_TESTFLIGHT_URL: ${{ vars.IOS_TESTFLIGHT_URL }}
+          VITE_FAIRSPLIT_RUNTIME: ios
+          VITE_IOS_APP_STORE_URL: ${{ vars.IOS_APP_STORE_URL }}
           VITE_GOOGLE_CLIENT_ID: ""
       - name: Create and sync signed iOS project
         working-directory: mobile
@@ -236,7 +238,7 @@ jobs:
             -archivePath "$RUNNER_TEMP/FairSplit.xcarchive" \
             -exportPath "$RUNNER_TEMP/ios-export" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist"
-      - name: Upload build to TestFlight
+      - name: Upload build to App Store Connect
         env:
           APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}

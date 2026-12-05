@@ -4,6 +4,7 @@ import { initializeDatabase, setDatabase } from './db.js';
 import app from './app.js';
 
 const DEFAULT_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173', 'https://localhost', 'capacitor://localhost'];
+const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
 
 function allowedOrigin(origin, env) {
   if (!origin) return false;
@@ -59,6 +60,9 @@ export class FairStackAPI extends DurableObject {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (Number(request.headers.get('content-length')) > MAX_REQUEST_BYTES) {
+      return Response.json({ error: { message: 'Request body is too large', code: 'payload_too_large' } }, { status: 413 });
+    }
     const req = {
       method: request.method,
       url: `${url.pathname}${url.search}`,
@@ -74,6 +78,9 @@ export class FairStackAPI extends DurableObject {
 
     if (!['GET', 'HEAD'].includes(request.method)) {
       const text = await request.text();
+      if (new TextEncoder().encode(text).byteLength > MAX_REQUEST_BYTES) {
+        return Response.json({ error: { message: 'Request body is too large', code: 'payload_too_large' } }, { status: 413 });
+      }
       req.rawBody = text;
       if (text) {
         try {
