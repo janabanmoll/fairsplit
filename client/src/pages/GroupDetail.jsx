@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Bell, CalendarClock, Check, Copy, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, CalendarClock, Check, Copy, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { CATEGORIES, dateLabel, money, today } from '../lib/format.js';
 import { findRecurringSuggestions } from '../lib/recurringSuggestions.js';
@@ -13,6 +13,7 @@ import ReceiptModal from '../components/ReceiptModal.jsx';
 import SettleModal from '../components/SettleModal.jsx';
 import GroupBudgets from '../components/GroupBudgets.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
+import { createUpiPaymentUri } from '../../../shared/upi.js';
 
 export default function GroupDetail() {
   const { id } = useParams();
@@ -254,28 +255,47 @@ export default function GroupDetail() {
           </section>
 
           <section className="card">
-            <div className="card__head"><div><h3>Suggested payments</h3><p>The fewest transfers to settle up</p></div></div>
+            <div className="card__head"><div><h3>Suggested payments</h3><p>Pay externally, then record the payment here.</p></div></div>
             {suggestions.length ? (
               <div className="suggestion-list">
-                {suggestions.map((suggestion, index) => (
-                  <div className="suggestion" key={`${suggestion.from_id}-${suggestion.to_id}-${index}`}>
-                    <div><strong>{suggestion.from_name}</strong><ArrowRight size={14} /><strong>{suggestion.to_name}</strong></div>
-                    <span>{money(suggestion.amount, { currency: group.currency })}</span>
-                    {suggestion.to_id === group.my_member_id
-                      && (suggestion.from_user_id || members.find((member) => member.id === suggestion.from_id)?.email)
-                      && can('owner', 'admin', 'member') && (
-                        <button
-                          type="button"
+                {suggestions.map((suggestion, index) => {
+                  const paymentUri = suggestion.to_upi_id && group.currency === 'INR'
+                    ? createUpiPaymentUri({
+                      upiId: suggestion.to_upi_id,
+                      payeeName: suggestion.to_name,
+                      amountMinorUnits: suggestion.amount,
+                      note: `FairSplit settlement - ${group.name}`,
+                    })
+                    : '';
+                  return (
+                    <div className="suggestion" key={`${suggestion.from_id}-${suggestion.to_id}-${index}`}>
+                      <div><strong>{suggestion.from_name}</strong><ArrowRight size={14} /><strong>{suggestion.to_name}</strong></div>
+                      <span>{money(suggestion.amount, { currency: group.currency })}</span>
+                      {paymentUri && (
+                        <a
                           className="button button--tiny button--ghost"
-                          onClick={() => sendSettlementReminder(suggestion)}
-                          disabled={reminderSending === `${suggestion.from_id}-${suggestion.to_id}`}
+                          href={paymentUri}
+                          title="Open your UPI app, then record the payment in FairSplit"
                         >
-                          <Bell size={13} /> {reminderSending === `${suggestion.from_id}-${suggestion.to_id}` ? 'Sending…' : 'Remind'}
-                        </button>
+                          <ExternalLink size={13} /> Pay via UPI
+                        </a>
                       )}
-                    <button type="button" className="button button--tiny button--ghost" onClick={() => setSettlement(suggestion)}>Settle</button>
-                  </div>
-                ))}
+                      {suggestion.to_id === group.my_member_id
+                        && (suggestion.from_user_id || members.find((member) => member.id === suggestion.from_id)?.email)
+                        && can('owner', 'admin', 'member') && (
+                          <button
+                            type="button"
+                            className="button button--tiny button--ghost"
+                            onClick={() => sendSettlementReminder(suggestion)}
+                            disabled={reminderSending === `${suggestion.from_id}-${suggestion.to_id}`}
+                          >
+                            <Bell size={13} /> {reminderSending === `${suggestion.from_id}-${suggestion.to_id}` ? 'Sending…' : 'Remind'}
+                          </button>
+                        )}
+                      <button type="button" className="button button--tiny button--ghost" onClick={() => setSettlement(suggestion)}>Settle</button>
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <div className="empty-state empty-state--small">🎉 Everyone is square. No payments needed.</div>

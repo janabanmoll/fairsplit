@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowRight, Bell, Check, Copy, History, Mail, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { ArrowRight, Bell, Check, Copy, CreditCard, History, Mail, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { dateLabel } from '../lib/format.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -10,6 +10,7 @@ import Avatar from '../components/Avatar.jsx';
 
 const TABS = [
   { id: 'team', label: 'Team', icon: UsersRound },
+  { id: 'payments', label: 'Payments', icon: CreditCard },
   { id: 'invitations', label: 'Invitations', icon: Mail },
   { id: 'audit', label: 'Audit log', icon: History },
   { id: 'security', label: 'Security', icon: ShieldCheck },
@@ -32,6 +33,7 @@ export default function Settings() {
   const [inviteRole, setInviteRole] = useState('member');
   const [inviteLink, setInviteLink] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
+  const [upiId, setUpiId] = useState('');
   const [busy, setBusy] = useState(false);
   const [sectionError, setSectionError] = useState('');
   const [security, setSecurity] = useState(null);
@@ -47,6 +49,11 @@ export default function Settings() {
     setSectionError('');
     if (tab === 'team') {
       api('/workspace/members').then((result) => setMembers(result.members)).catch((error) => setSectionError(error.message));
+    }
+    if (tab === 'payments') {
+      api('/auth/payment-details')
+        .then((result) => setUpiId(result.upi_id || ''))
+        .catch((error) => setSectionError(error.message));
     }
     if (tab === 'invitations') {
       api('/workspace/invitations')
@@ -76,6 +83,24 @@ export default function Settings() {
       toast('Workspace renamed');
     } catch (error) {
       toast(error.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function savePaymentDetails(event) {
+    event.preventDefault();
+    setBusy(true);
+    setSectionError('');
+    try {
+      const result = await api('/auth/payment-details', {
+        method: 'PATCH',
+        body: { upi_id: upiId },
+      });
+      setUpiId(result.upi_id);
+      toast(result.upi_id ? 'UPI ID saved' : 'UPI ID removed');
+    } catch (error) {
+      setSectionError(error.message);
     } finally {
       setBusy(false);
     }
@@ -365,6 +390,25 @@ export default function Settings() {
             </section>
           )}
         </>
+      )}
+
+      {tab === 'payments' && (
+        <section className="card">
+          <div className="card__head">
+            <div><h3>UPI payment details</h3><p>Let group members pay you using their UPI app.</p></div>
+            <CreditCard size={18} className="muted" />
+          </div>
+          <form className="inline-form payment-details-form" onSubmit={savePaymentDetails}>
+            <label className="field">
+              <span>UPI ID</span>
+              <input value={upiId} onChange={(event) => setUpiId(event.target.value)} placeholder="yourname@bank" maxLength={129} autoComplete="off" />
+            </label>
+            <button type="submit" className="button button--primary" disabled={busy}>Save</button>
+          </form>
+          <p className="hint" style={{ marginTop: 14 }}>
+            Your UPI ID is shown only to members who owe you in INR groups. Payments happen in your UPI app; record them in FairSplit after they are complete.
+          </p>
+        </section>
       )}
 
       {tab === 'security' && (

@@ -778,3 +778,113 @@ test('itemized expenses persist line assignments and allocate tax and tip propor
   });
   assert.equal(outsideMember.status, 400);
 });
+
+test('UPI details are validated and exposed only to the current debtor for INR suggestions', async () => {
+  getDb().prepare('DELETE FROM rate_limits').run();
+  const creditor = await createAccount('UPI Creditor', 'upi-creditor@test.dev');
+  const debtor = await createAccount('UPI Debtor', 'upi-debtor@test.dev');
+  const savedDetails = await request('/api/auth/payment-details', {
+    method: 'PATCH',
+    token: creditor.token,
+    body: { upi_id: 'creditor.name@okaxis' },
+  });
+  assert.equal(savedDetails.status, 200);
+  assert.equal(savedDetails.body.upi_id, 'creditor.name@okaxis');
+
+  const invalidDetails = await request('/api/auth/payment-details', {
+    method: 'PATCH',
+    token: creditor.token,
+    body: { upi_id: 'not-a-valid-upi-id' },
+  });
+  assert.equal(invalidDetails.status, 400);
+
+  const groupResponse = await request('/api/groups', {
+    method: 'POST',
+    token: creditor.token,
+    workspaceId: creditor.workspaceId,
+    body: { name: 'UPI Settlement Group' },
+  });
+  const groupId = groupResponse.body.group.id;
+  const creditorMemberId = groupResponse.body.group.my_member_id;
+  const joined = await request('/api/groups/join', {
+    method: 'POST',
+    token: debtor.token,
+    workspaceId: debtor.workspaceId,
+    body: { code: groupResponse.body.group.invite_code },
+  });
+  const debtorMemberId = joined.body.group.my_member_id;
+  const workspaceId = joined.body.workspace_id;
+  const today = new Date().toISOString().slice(0, 10);
+
+  const expense = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: creditor.token,
+    workspaceId: creditor.workspaceId,
+    body: {
+      title: 'Shared dinner',
+      amount: 1000,
+      expense_date: today,
+      payer_id: creditorMemberId,
+      split_mode: 'equal',
+      splits: [{ member_id: debtorMemberId }],
+    },
+  });
+  assert.equal(expense.status, 201);
+
+  const debtorGroup = await request(`/api/groups/${groupId}`, {
+    token: debtor.token,
+    workspaceId,
+  });
+  assert.equal(debtorGroup.body.suggestions[0].from_id, debtorMemberId);
+  assert.equal(debtorGroup.body.suggestions[0].to_upi_id, 'creditor.name@okaxis');
+
+  const creditorGroup = await request(`/api/groups/${groupId}`, {
+    token: creditor.token,
+    workspaceId: creditor.workspaceId,
+  });
+  assert.equal(Object.hasOwn(creditorGroup.body.suggestions[0], 'to_upi_id'), false);
+
+  const usdGroupResponse = await request('/api/groups', {
+    method: 'POST',
+    token: creditor.token,
+    workspaceId: creditor.workspaceId,
+    body: { name: 'USD Settlement Group', currency: 'USD' },
+  });
+  const usdGroupId = usdGroupResponse.body.group.id;
+  const usdCreditorMemberId = usdGroupResponse.body.group.my_member_id;
+  const usdJoined = await request('/api/groups/join', {
+    method: 'POST',
+    token: debtor.token,
+    workspaceId: debtor.workspaceId,
+    body: { code: usdGroupResponse.body.group.invite_code },
+  });
+  const usdDebtorMemberId = usdJoined.body.group.my_member_id;
+  const usdExpense = await request(`/api/groups/${usdGroupId}/expenses`, {
+    method: 'POST',
+    token: creditor.token,
+    workspaceId: creditor.workspaceId,
+    body: {
+      title: 'Shared meal',
+      amount: 1000,
+      expense_date: today,
+      payer_id: usdCreditorMemberId,
+      split_mode: 'equal',
+      splits: [{ member_id: usdDebtorMemberId }],
+    },
+  });
+  assert.equal(usdExpense.status, 201);
+  const usdDebtorGroup = await request(`/api/groups/${usdGroupId}`, {
+    token: debtor.token,
+    workspaceId: usdJoined.body.workspace_id,
+  });
+  assert.equal(Object.hasOwn(usdDebtorGroup.body.suggestions[0], 'to_upi_id'), false);
+
+  const currentDetails = await request('/api/auth/payment-details', { token: creditor.token });
+  assert.equal(currentDetails.body.upi_id, 'creditor.name@okaxis');
+  const clearedDetails = await request('/api/auth/payment-details', {
+    method: 'PATCH',
+    token: creditor.token,
+    body: { upi_id: '  ' },
+  });
+  assert.equal(clearedDetails.body.upi_id, '');
+});
