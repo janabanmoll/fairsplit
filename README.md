@@ -2,7 +2,7 @@
 
 A full-stack, multi-tenant app for shared expenses. Friends, roommates and teams add costs, FairSplit computes exact balances and suggests the **fewest payments needed to settle up** — with workspaces, roles, an append-only ledger, an audit trail and notifications underneath.
 
-Built as a CV project using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relational schema, migrations, authentication, tenant isolation, validation, automated tests and a production build.
+Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relational schema, migrations, authentication, tenant isolation, validation, automated tests and a production build.
 
 ## Contents
 
