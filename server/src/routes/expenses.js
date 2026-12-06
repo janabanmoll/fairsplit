@@ -12,7 +12,15 @@ import { notifyGroup } from '../services/notifications.js';
 import { notifyBudgetAlerts } from '../services/budgets.js';
 import { getIdempotentResponse, getIdempotencyKey, storeIdempotentResponse } from '../services/idempotency.js';
 import { paginate } from '../utils/pagination.js';
-import { canManageGroup, findMember, getExpenses, getGroupForUser, getMembers, transaction } from './helpers.js';
+import {
+  assertExpenseHasNoRemovedMembers,
+  canManageGroup,
+  findMember,
+  getExpenses,
+  getGroupForUser,
+  getMembers,
+  transaction,
+} from './helpers.js';
 
 const router = Router();
 router.use(authRequired, workspaceContext);
@@ -138,6 +146,7 @@ router.patch('/expenses/:expenseId', (req, res) => {
     throw forbidden('Only the person who added this expense or a group admin can edit it');
   }
   if (expense.reversed_at) throw conflict('A reversed expense cannot be edited');
+  assertExpenseHasNoRemovedMembers(db, expense.id);
 
   const title = str(req.body?.title, 'Expense title', { min: 2, max: 120 });
   const amount = integer(req.body?.amount, 'Amount', { min: 1, max: 100_000_000_000 });
@@ -238,6 +247,7 @@ router.delete('/expenses/:expenseId', (req, res) => {
     throw forbidden('Only the person who added this expense or a group admin can reverse it');
   }
   if (expense.reversed_at) throw conflict('This expense has already been reversed');
+  assertExpenseHasNoRemovedMembers(db, expense.id);
 
   transaction((tx) => {
     reverseExpense(tx, { expenseId: expense.id, createdBy: req.user.id });

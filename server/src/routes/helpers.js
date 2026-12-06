@@ -1,5 +1,5 @@
 import { getDb, plain } from '../db/index.js';
-import { notFound } from '../utils/errors.js';
+import { conflict, notFound } from '../utils/errors.js';
 import { computeBalances, balancesWithMembers } from '../services/balances.js';
 import { simplifyDebts } from '../services/settlement.js';
 
@@ -23,7 +23,7 @@ export function getGroupForUser(groupId, req) {
       .prepare(
         `SELECT g.*, m.id AS my_member_id, m.name AS my_name
          FROM groups g
-         JOIN members m ON m.group_id = g.id AND m.user_id = ?
+         JOIN members m ON m.group_id = g.id AND m.user_id = ? AND m.removed_at IS NULL
          JOIN workspace_members wm ON wm.workspace_id = g.workspace_id AND wm.user_id = ?
          WHERE g.id = ? AND g.workspace_id = ?`,
       )
@@ -40,17 +40,44 @@ export function canManageGroup(group, req) {
 
 export function getMembers(groupId) {
   return getDb()
-    .prepare('SELECT id, group_id, user_id, name, email FROM members WHERE group_id = ? ORDER BY name COLLATE NOCASE, id')
+    .prepare('SELECT id, group_id, user_id, name, email FROM members WHERE group_id = ? AND removed_at IS NULL ORDER BY name COLLATE NOCASE, id')
     .all(groupId)
     .map(plain);
 }
 
 export function findMember(groupId, memberId, label = 'Member') {
   const member = plain(
-    getDb().prepare('SELECT id, group_id, user_id, name, email FROM members WHERE id = ? AND group_id = ?').get(memberId, groupId),
+    getDb().prepare('SELECT id, group_id, user_id, name, email FROM members WHERE id = ? AND group_id = ? AND removed_at IS NULL').get(memberId, groupId),
   );
   if (!member) throw notFound(`${label} not found in this group`);
   return member;
+}
+
+export function assertExpenseHasNoRemovedMembers(db, expenseId) {
+  const affected = db.prepare(
+    `SELECT 1
+     FROM expenses e
+     WHERE e.id = ?
+       AND (
+         EXISTS (SELECT 1 FROM members m WHERE m.id = e.payer_id AND m.removed_at IS NOT NULL)
+         OR EXISTS (
+           SELECT 1 FROM expense_splits s
+           JOIN members m ON m.id = s.member_id
+           WHERE s.expense_id = e.id AND m.removed_at IS NOT NULL
+         )
+       )
+     LIMIT 1`,
+  ).get(expenseId);
+  if (affected) throw conflict('This expense includes a removed member and cannot be edited or reversed');
+}
+
+export function assertSettlementHasNoRemovedMembers(db, settlement) {
+  const affected = db.prepare(
+    `SELECT 1 FROM members
+     WHERE id IN (?, ?) AND removed_at IS NOT NULL
+     LIMIT 1`,
+  ).get(settlement.from_id, settlement.to_id);
+  if (affected) throw conflict('This payment includes a removed member and cannot be reversed');
 }
 
 export function getExpenses(groupId) {

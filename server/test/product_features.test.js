@@ -1095,3 +1095,135 @@ test('UPI details are validated and exposed only to the current debtor for INR s
   });
   assert.equal(clearedDetails.body.upi_id, '');
 });
+
+test('group members can be removed only at zero balance and historical records stay protected', async () => {
+  getDb().prepare('DELETE FROM rate_limits').run();
+  const owner = await createAccount('Removal Owner', 'removal-owner@test.dev');
+  const friend = await createAccount('Removal Friend', 'removal-friend@test.dev');
+  const createdGroup = await request('/api/groups', {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: 'Removal Group' },
+  });
+  assert.equal(createdGroup.status, 201);
+  const groupId = createdGroup.body.group.id;
+  const ownerMemberId = createdGroup.body.group.my_member_id;
+
+  const joined = await request('/api/groups/join', {
+    method: 'POST',
+    token: friend.token,
+    body: { code: createdGroup.body.group.invite_code },
+  });
+  assert.equal(joined.status, 200);
+  const friendMemberId = joined.body.group.my_member_id;
+  const workspaceId = joined.body.workspace_id;
+
+  const expense = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: {
+      title: 'Shared dinner',
+      amount: 600,
+      expense_date: new Date().toISOString().slice(0, 10),
+      payer_id: ownerMemberId,
+      split_mode: 'equal',
+      splits: [{ member_id: ownerMemberId }, { member_id: friendMemberId }],
+    },
+  });
+  assert.equal(expense.status, 201);
+
+  const notYetSettled = await request(`/api/groups/${groupId}/members/${friendMemberId}`, {
+    method: 'DELETE',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(notYetSettled.status, 409);
+
+  const schedule = await request(`/api/groups/${groupId}/recurring`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: {
+      title: 'Shared rent',
+      amount: 1000,
+      payer_id: ownerMemberId,
+      member_ids: [ownerMemberId, friendMemberId],
+      frequency: 'monthly',
+      start_date: '2099-01-01',
+    },
+  });
+  assert.equal(schedule.status, 201);
+
+  const settlement = await request(`/api/groups/${groupId}/settlements`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { from_id: friendMemberId, to_id: ownerMemberId, amount: 300 },
+  });
+  assert.equal(settlement.status, 201);
+
+  const forbiddenRemoval = await request(`/api/groups/${groupId}/members/${friendMemberId}`, {
+    method: 'DELETE',
+    token: friend.token,
+    workspaceId,
+  });
+  assert.equal(forbiddenRemoval.status, 403);
+
+  const scheduledRemoval = await request(`/api/groups/${groupId}/members/${friendMemberId}`, {
+    method: 'DELETE',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(scheduledRemoval.status, 409);
+
+  const deletedSchedule = await request(`/api/recurring/${schedule.body.recurring.id}`, {
+    method: 'DELETE',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(deletedSchedule.status, 200);
+
+  const removed = await request(`/api/groups/${groupId}/members/${friendMemberId}`, {
+    method: 'DELETE',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.balance, 0);
+  assert.ok(getDb().prepare('SELECT removed_at FROM members WHERE id = ?').get(friendMemberId).removed_at);
+
+  const detail = await request(`/api/groups/${groupId}`, {
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.deepEqual(detail.body.members.map((member) => member.id), [ownerMemberId]);
+  assert.equal(detail.body.expenses[0].splits.find((split) => split.member_id === friendMemberId).member_name, 'Removal Friend');
+  assert.equal(detail.body.settlements[0].from_id, friendMemberId);
+
+  const reversedExpense = await request(`/api/expenses/${expense.body.expense.id}`, {
+    method: 'DELETE',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(reversedExpense.status, 409);
+  const reversedSettlement = await request(`/api/settlements/${settlement.body.settlement.id}`, {
+    method: 'DELETE',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(reversedSettlement.status, 409);
+  assert.equal(getDb().prepare('SELECT reversed_at FROM expenses WHERE id = ?').get(expense.body.expense.id).reversed_at, null);
+  assert.equal(getDb().prepare('SELECT reversed_at FROM settlements WHERE id = ?').get(settlement.body.settlement.id).reversed_at, null);
+
+  const reactivated = await request(`/api/groups/${groupId}/members`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: friend.user.name, email: friend.user.email },
+  });
+  assert.equal(reactivated.status, 201);
+  assert.equal(reactivated.body.member.id, friendMemberId);
+  assert.equal(getDb().prepare('SELECT removed_at FROM members WHERE id = ?').get(friendMemberId).removed_at, null);
+});

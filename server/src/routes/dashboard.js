@@ -12,7 +12,7 @@ router.get('/', (req, res) => {
   const groups = db
     .prepare(
       `SELECT g.*, m.id AS my_member_id
-       FROM groups g JOIN members m ON m.group_id = g.id AND m.user_id = ?
+       FROM groups g JOIN members m ON m.group_id = g.id AND m.user_id = ? AND m.removed_at IS NULL
        WHERE g.workspace_id = ?
        ORDER BY g.created_at DESC, g.id DESC`,
     )

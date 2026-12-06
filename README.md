@@ -30,6 +30,7 @@ Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relati
 
 - Email-verified JWT authentication with hashed passwords, password recovery, TOTP two-factor authentication with one-time recovery codes, and revocable sessions
 - Groups with registered members or guests, invite codes and join-by-code
+- **Balance-safe member removal** — remove members only after settling their balance; expense/payment history stays intact
 - Expenses with **equal**, **exact amount**, **percentage**, and **itemized** splits; assign line items to members and allocate tax/tip proportionally
 - **Monthly group budgets** — total or category limits with live progress and one-time alerts at 80% and 100%
 - **Receipt photos** — one compressed JPEG per expense, private to group members and capped at 900 KB per image / 20 MB per group
@@ -316,6 +317,7 @@ PATCH  /api/notifications/:id/read
 GET    /api/dashboard
 GET|POST /api/groups                       POST   /api/groups/join
 GET|DELETE /api/groups/:id                 POST   /api/groups/:id/members
+DELETE /api/groups/:id/members/:memberId   (zero balance; keeps history)
 GET    /api/groups/:id/balances            GET    /api/groups/:id/suggestions
 GET    /api/groups/:id/settlements         GET    /api/groups/:id/stats
 GET    /api/groups/:id/ledger              GET|POST /api/groups/:id/expenses

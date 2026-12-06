@@ -8,7 +8,14 @@ import { recordSettlementEntries, reverseSettlement } from '../services/ledger.j
 import { recordAudit } from '../services/audit.js';
 import { notifyUser } from '../services/notifications.js';
 import { getIdempotentResponse, getIdempotencyKey, storeIdempotentResponse } from '../services/idempotency.js';
-import { canManageGroup, findMember, getGroupData, getGroupForUser, transaction } from './helpers.js';
+import {
+  assertSettlementHasNoRemovedMembers,
+  canManageGroup,
+  findMember,
+  getGroupData,
+  getGroupForUser,
+  transaction,
+} from './helpers.js';
 import { formatMinorUnits } from '../utils/currencies.js';
 
 const router = Router();
@@ -161,6 +168,7 @@ router.delete('/settlements/:settlementId', (req, res) => {
     throw forbidden('Only the person who recorded this payment or a group admin can reverse it');
   }
   if (settlement.reversed_at) throw conflict('This payment has already been reversed');
+  assertSettlementHasNoRemovedMembers(db, settlement);
 
   transaction((tx) => {
     reverseSettlement(tx, { settlementId: settlement.id, createdBy: req.user.id });
