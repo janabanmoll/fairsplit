@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { isNativeApp } from '../lib/runtime.js';
+import { getOfflineQueueCount, replayOfflineQueue } from '../lib/api.js';
 import Avatar from './Avatar.jsx';
 import Modal from './Modal.jsx';
 
@@ -27,8 +28,23 @@ export default function Layout() {
   const [creating, setCreating] = useState(false);
   const [workspaceName, setWorkspaceName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [online, setOnline] = useState(navigator.onLine);
+  const [pendingChanges, setPendingChanges] = useState(getOfflineQueueCount());
 
   useEffect(() => setMenuOpen(false), [location.pathname]);
+  useEffect(() => {
+    const updateConnectivity = (event) => setOnline(event.detail.online);
+    const updateQueue = (event) => setPendingChanges(event.detail.pending);
+    const replay = () => replayOfflineQueue();
+    window.addEventListener('fairsplit:connectivity', updateConnectivity);
+    window.addEventListener('fairsplit:offline-queue', updateQueue);
+    window.addEventListener('fairsplit:offline-replayed', replay);
+    return () => {
+      window.removeEventListener('fairsplit:connectivity', updateConnectivity);
+      window.removeEventListener('fairsplit:offline-queue', updateQueue);
+      window.removeEventListener('fairsplit:offline-replayed', replay);
+    };
+  }, []);
 
   const linkClass = ({ isActive }) => `nav-link${isActive ? ' nav-link--active' : ''}`;
 
@@ -51,6 +67,12 @@ export default function Layout() {
 
   return (
     <div className="app-shell">
+      {!online && (
+        <div className="offline-banner" role="status">
+          <strong>You are offline</strong>
+          <span>{pendingChanges ? `${pendingChanges} change${pendingChanges === 1 ? '' : 's'} waiting to sync` : 'Previously loaded data may still be available'}</span>
+        </div>
+      )}
       {menuOpen && <div className="sidebar-scrim" onClick={() => setMenuOpen(false)} />}
       <aside className={`sidebar${menuOpen ? ' sidebar--open' : ''}`}>
         <div className="brand">

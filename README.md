@@ -40,6 +40,7 @@ Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relati
 - **UPI settlement links** — save your UPI ID and let debtors open their UPI app with the creditor, INR amount and settlement note prefilled; payments are recorded manually in FairSplit
 - **Group CSV export** — download current expenses and settlements with one row per record and a separate share column for each member
 - **Account data export and deletion** — download account and shared-group data as JSON; permanently delete an account after password and optional 2FA confirmation while transferring shared ownership and anonymizing its member identity
+- **Installable PWA with offline support** — cached app/API responses, an offline status banner, and an idempotent mutation queue that retries queued changes when connectivity returns
 - Record payments ("settle up"), send a rate-limited reminder to a member who owes you, view history, and **reverse** expenses/payments without destroying history
 - Dashboard with summary cards, category chart and recent activity
 - Responsive UI (desktop sidebar → mobile drawer), loading/empty/error states, toasts
