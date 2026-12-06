@@ -1,5 +1,6 @@
 import { getDb, plain } from '../db.js';
 import { escapeHtml, sendTransactionalEmail } from './email.js';
+import { sendPushNotification } from './push.js';
 
 const MAX_ATTEMPTS = 3;
 
@@ -37,9 +38,28 @@ export async function processOutbox(db = getDb(), { workspaceId = null, limit = 
 
   let sent = 0;
   let failed = 0;
-  const skipped = 0;
+  let skipped = 0;
 
   for (const row of rows) {
+    if (row.channel === 'push') {
+      const push = await sendPushNotification(db, { userId: row.user_id, title: row.subject, body: row.body });
+      if (push.sent > 0) {
+        db.prepare(
+          `UPDATE notification_outbox
+           SET status = 'sent', attempts = attempts + 1, processed_at = datetime('now'), last_error = NULL
+           WHERE id = ?`,
+        ).run(row.id);
+        sent += push.sent;
+      } else {
+        db.prepare(
+          `UPDATE notification_outbox
+           SET status = 'skipped', attempts = attempts + 1, processed_at = datetime('now'), last_error = ?
+           WHERE id = ?`,
+        ).run('No configured push subscription or VAPID credentials', row.id);
+        skipped += 1;
+      }
+      continue;
+    }
     const to = row.recipient_email || row.user_email;
     if (!to) {
       db.prepare(

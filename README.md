@@ -37,6 +37,7 @@ Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relati
 - **Recurring suggestions** — spot recent repeated expenses and review an editable schedule suggestion
 - Live per-member and per-group balances, expense search and category filters
 - **Expense editing** — update expense details, payer and equal/exact/percentage/itemized splits while appending ledger reversals and replacements for audit integrity
+- **Browser push notifications** — opt in from Notifications settings and receive Web Push alerts from the existing notification system through VAPID credentials
 - **Greedy debt simplification** — settlements in at most `n − 1` transfers
 - **UPI settlement links** — save your UPI ID and let debtors open their UPI app with the creditor, INR amount and settlement note prefilled; payments are recorded manually in FairSplit
 - **Group CSV export** — download current expenses and settlements with one row per record and a separate share column for each member

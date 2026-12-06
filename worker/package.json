@@ -9,7 +9,8 @@
     "tail": "wrangler tail"
   },
   "dependencies": {
-    "bcryptjs": "^3.0.2"
+    "bcryptjs": "^3.0.2",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "wrangler": "^4.171.0"

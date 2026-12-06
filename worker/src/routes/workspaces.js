@@ -109,6 +109,36 @@ router.patch('/notifications/:id/read', (req, res) => {
   res.json({ notification });
 });
 
+router.get('/push/vapid-public-key', (req, res) => {
+  res.json({ publicKey: globalThis.__FAIRSPLIT_ENV__?.VAPID_PUBLIC_KEY || '' });
+});
+
+router.post('/push/subscriptions', (req, res) => {
+  const endpoint = str(req.body?.endpoint, 'Push endpoint', { min: 10, max: 2000 });
+  const p256dh = str(req.body?.keys?.p256dh, 'Push key', { min: 20, max: 500 });
+  const auth = str(req.body?.keys?.auth, 'Push auth', { min: 10, max: 500 });
+  const userAgent = str(req.headers['user-agent'] || '', 'User agent', { max: 500, optional: true });
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent, updated_at)
+     VALUES (?, ?, ?, ?, ?, datetime('now'))
+     ON CONFLICT(user_id, endpoint) DO UPDATE SET
+       p256dh = excluded.p256dh,
+       auth = excluded.auth,
+       user_agent = excluded.user_agent,
+       updated_at = datetime('now')`,
+  ).run(req.user.id, endpoint, p256dh, auth, userAgent);
+  res.status(201).json({ subscribed: true });
+});
+
+router.delete('/push/subscriptions', (req, res) => {
+  const endpoint = str(req.body?.endpoint, 'Push endpoint', { min: 10, max: 2000 });
+  const result = getDb()
+    .prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?')
+    .run(req.user.id, endpoint);
+  res.json({ subscribed: false, deleted: Number(result.changes) });
+});
+
 // Everything below needs a resolved tenant context.
 router.use(workspaceContext);
 

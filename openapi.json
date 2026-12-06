@@ -733,6 +733,33 @@
         "responses": { "200": { "description": "Deleted" } }
       }
     },
+    "/api/push/vapid-public-key": {
+      "get": {
+        "tags": ["Notifications"],
+        "summary": "Get the VAPID public key for browser push subscriptions",
+        "security": [{ "bearerAuth": [] }],
+        "responses": { "200": { "description": "VAPID public key", "content": { "application/json": { "schema": { "type": "object", "properties": { "publicKey": { "type": "string" } } } } } } }
+      }
+    },
+    "/api/push/subscriptions": {
+      "post": {
+        "tags": ["Notifications"],
+        "summary": "Subscribe this browser to Web Push",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["endpoint", "keys"], "properties": { "endpoint": { "type": "string" }, "keys": { "type": "object", "required": ["p256dh", "auth"], "properties": { "p256dh": { "type": "string" }, "auth": { "type": "string" } } } } } } }
+        },
+        "responses": { "201": { "description": "Subscription saved" } }
+      },
+      "delete": {
+        "tags": ["Notifications"],
+        "summary": "Remove this browser's Web Push subscription",
+        "security": [{ "bearerAuth": [] }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["endpoint"], "properties": { "endpoint": { "type": "string" } } } } } },
+        "responses": { "200": { "description": "Subscription removed" } }
+      }
+    },
     "/api/groups/{id}/balances": {
       "get": {
         "tags": ["Groups"],
