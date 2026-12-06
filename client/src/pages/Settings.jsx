@@ -7,7 +7,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import Avatar from '../components/Avatar.jsx';
-import { disablePushNotifications, enablePushNotifications, getPushSubscription, pushSupported } from '../lib/pushNotifications.js';
+import { disablePushNotifications, enablePushNotifications, getPushPublicKey, getPushSubscription, pushSupported } from '../lib/pushNotifications.js';
 
 const TABS = [
   { id: 'account', label: 'Account', icon: UserRound },
@@ -50,6 +50,8 @@ export default function Settings() {
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [pushConfigured, setPushConfigured] = useState(false);
+  const [pushConfigLoading, setPushConfigLoading] = useState(false);
   const securityRequestId = useRef(0);
 
   const refreshSecurity = useCallback(async () => {
@@ -95,6 +97,13 @@ export default function Settings() {
         .then((result) => setNotifications(result.notifications))
         .catch((error) => setSectionError(error.message));
       getPushSubscription().then((subscription) => setPushEnabled(Boolean(subscription))).catch(() => setPushEnabled(false));
+      if (pushSupported()) {
+        setPushConfigLoading(true);
+        getPushPublicKey()
+          .then((key) => setPushConfigured(Boolean(key)))
+          .catch((error) => setSectionError(error.message))
+          .finally(() => setPushConfigLoading(false));
+      }
     }
   }, [tab, workspace?.id, refreshSecurity]);
 
@@ -613,6 +622,10 @@ export default function Settings() {
           <div className="card__head"><div><h3>Browser push</h3><p>Receive alerts when FairSplit is closed or in the background.</p></div><Bell size={18} /></div>
           {!pushSupported() ? (
             <p className="hint">Push notifications are not supported by this browser or app installation.</p>
+          ) : pushConfigLoading ? (
+            <p className="hint">Checking push notification availability…</p>
+          ) : !pushConfigured ? (
+            <p className="hint">Push notifications are unavailable because this server has not been configured for Web Push. Contact the site administrator.</p>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
               <div>

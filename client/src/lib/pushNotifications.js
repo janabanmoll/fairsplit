@@ -17,15 +17,21 @@ export async function getPushSubscription() {
   return registration.pushManager.getSubscription();
 }
 
+export async function getPushPublicKey() {
+  const { publicKey } = await api('/push/vapid-public-key');
+  return publicKey;
+}
+
 export async function enablePushNotifications() {
   if (!pushSupported()) throw new Error('Push notifications are not supported by this browser');
+  const publicKey = await getPushPublicKey();
+  if (!publicKey) {
+    throw new Error('Push notifications are not configured on this server. The site administrator must add the VAPID keys to the Cloudflare Worker.');
+  }
   if (Notification.permission === 'denied') throw new Error('Notification permission was blocked');
 
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') throw new Error('Notification permission was not granted');
-
-  const { publicKey } = await api('/push/vapid-public-key');
-  if (!publicKey) throw new Error('Push notifications are not configured on this server');
 
   const registration = await navigator.serviceWorker.ready;
   const existing = await registration.pushManager.getSubscription();

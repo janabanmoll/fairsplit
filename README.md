@@ -667,11 +667,28 @@ A five-minute interview demo that shows the complex parts, not just CRUD:
 | `AUTO_VERIFY_EMAILS` | `false` | Demo/self-host only: marks new accounts verified without sending email; keep off when email is configured |
 | `GOOGLE_CLIENT_ID` | unset | Optional Google OAuth web client ID used by the API to verify Google ID tokens |
 | `VITE_GOOGLE_CLIENT_ID` | unset | Optional same Google OAuth client ID, embedded at frontend build time |
+| `VAPID_PUBLIC_KEY` | unset | Web Push application server public key |
+| `VAPID_PRIVATE_KEY` | unset | Web Push private key; keep secret and configure on the API/Worker |
+| `VAPID_SUBJECT` | `mailto:admin@fairsplit.app` | VAPID contact URI or URL |
 | `JOBS_TOKEN` | unset | Shared secret for `POST /api/internal/jobs` on Workers |
 | `ENABLE_EMAIL_WORKER` | inferred from Resend vars | Enables the in-process digest/outbox loop on the Node server |
 | `DISABLE_BACKGROUND_JOBS` | `false` | Set to `true` to stop all in-process recurring/outbox/digest jobs |
 
 The client uses `client/.env` → `VITE_API_URL` only if the API is hosted elsewhere; leave it empty for local development.
+
+### Configure production Web Push
+
+The browser's **Enable** control stays unavailable until the API returns a VAPID public key. Local `.env` and `worker/.dev.vars` values do not configure the deployed Cloudflare Worker. Generate one key pair and configure the same pair on the Worker:
+
+```powershell
+cd worker
+npx web-push generate-vapid-keys
+npx wrangler secret put VAPID_PUBLIC_KEY
+npx wrangler secret put VAPID_PRIVATE_KEY
+npx wrangler secret put VAPID_SUBJECT
+```
+
+Paste each generated value when Wrangler prompts. Keep the private key secret. After deployment, reload **Settings → Notifications**; the Browser push control becomes available.
 
 ## Talking points for a CV / interview
 
