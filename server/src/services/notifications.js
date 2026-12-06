@@ -24,6 +24,10 @@ function insertNotification(db, { workspaceId, userId, type, title, body = '', d
       `INSERT INTO notification_outbox (workspace_id, user_id, channel, subject, body)
        VALUES (?, ?, 'email', ?, ?)`,
     ).run(workspaceId, userId, title, body);
+    db.prepare(
+      `INSERT INTO notification_outbox (workspace_id, user_id, channel, subject, body)
+       VALUES (?, ?, 'push', ?, ?)`,
+    ).run(workspaceId, userId, title, body);
   }
 
   return plain(db.prepare('SELECT * FROM notifications WHERE id = ?').get(id));

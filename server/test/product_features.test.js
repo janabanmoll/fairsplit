@@ -61,6 +61,37 @@ async function createAccount(name, address) {
   };
 }
 
+test('push subscriptions are scoped to the account and removable', async () => {
+  const account = await createAccount('Push User', 'push-user@test.dev');
+  const endpoint = 'https://push.example.test/subscriptions/device-1';
+  const subscribed = await request('/api/push/subscriptions', {
+    method: 'POST',
+    token: account.token,
+    body: {
+      endpoint,
+      keys: {
+        p256dh: 'B'.repeat(64),
+        auth: 'A'.repeat(22),
+      },
+    },
+  });
+  assert.equal(subscribed.status, 201);
+  assert.equal(subscribed.body.subscribed, true);
+
+  const stored = getDb().prepare(
+    'SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?',
+  ).get(account.user.id);
+  assert.equal(stored.endpoint, endpoint);
+
+  const removed = await request('/api/push/subscriptions', {
+    method: 'DELETE',
+    token: account.token,
+    body: { endpoint },
+  });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.deleted, 1);
+});
+
 test('expense edits replace the active split and append ledger history', async () => {
   const account = await createAccount('Expense Editor', 'expense-editor@test.dev');
   const group = await request('/api/groups', {

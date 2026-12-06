@@ -28,4 +28,13 @@ export const config = {
   get googleClientId() {
     return globalThis.__FAIRSPLIT_ENV__?.GOOGLE_CLIENT_ID || '';
   },
+  get vapidPublicKey() {
+    return globalThis.__FAIRSPLIT_ENV__?.VAPID_PUBLIC_KEY || '';
+  },
+  get vapidPrivateKey() {
+    return globalThis.__FAIRSPLIT_ENV__?.VAPID_PRIVATE_KEY || '';
+  },
+  get vapidSubject() {
+    return globalThis.__FAIRSPLIT_ENV__?.VAPID_SUBJECT || 'mailto:admin@fairsplit.app';
+  },
 };

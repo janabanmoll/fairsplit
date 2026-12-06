@@ -17,6 +17,8 @@ APP_URL = "https://fairsplit-e3w.pages.dev"
 # Set GOOGLE_CLIENT_ID to the OAuth web client ID when enabling Google sign-in.
 DEV_EMAIL_MODE = "console"
 AUTO_VERIFY_EMAILS = "true"
+# Set VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT as encrypted secrets
+# with `npx wrangler secret put` before enabling browser push delivery.
 
 [triggers]
 crons = ["*/15 * * * *"]

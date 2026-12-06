@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import Avatar from '../components/Avatar.jsx';
+import { disablePushNotifications, enablePushNotifications, getPushSubscription, pushSupported } from '../lib/pushNotifications.js';
 
 const TABS = [
   { id: 'account', label: 'Account', icon: UserRound },
@@ -47,6 +48,8 @@ export default function Settings() {
   const [accountPassword, setAccountPassword] = useState('');
   const [accountCode, setAccountCode] = useState('');
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const securityRequestId = useRef(0);
 
   const refreshSecurity = useCallback(async () => {
@@ -91,6 +94,7 @@ export default function Settings() {
       api('/notifications?limit=100')
         .then((result) => setNotifications(result.notifications))
         .catch((error) => setSectionError(error.message));
+      getPushSubscription().then((subscription) => setPushEnabled(Boolean(subscription))).catch(() => setPushEnabled(false));
     }
   }, [tab, workspace?.id, refreshSecurity]);
 
@@ -192,6 +196,25 @@ export default function Settings() {
       await refresh();
     } catch (error) {
       toast(error.message, 'error');
+    }
+  }
+
+  async function togglePushNotifications() {
+    setPushBusy(true);
+    try {
+      if (pushEnabled) {
+        await disablePushNotifications();
+        setPushEnabled(false);
+        toast('Push notifications disabled');
+      } else {
+        await enablePushNotifications();
+        setPushEnabled(true);
+        toast('Push notifications enabled');
+      }
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      setPushBusy(false);
     }
   }
 
@@ -585,6 +608,23 @@ export default function Settings() {
       )}
 
       {tab === 'notifications' && (
+        <>
+        <section className="card">
+          <div className="card__head"><div><h3>Browser push</h3><p>Receive alerts when FairSplit is closed or in the background.</p></div><Bell size={18} /></div>
+          {!pushSupported() ? (
+            <p className="hint">Push notifications are not supported by this browser or app installation.</p>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
+              <div>
+                <strong>{pushEnabled ? 'Push notifications are on' : 'Push notifications are off'}</strong>
+                <p className="hint" style={{ marginTop: 5 }}>Uses this browser profile on this device.</p>
+              </div>
+              <button type="button" className={pushEnabled ? 'button button--ghost' : 'button button--primary'} disabled={pushBusy} onClick={togglePushNotifications}>
+                {pushBusy ? 'Updating…' : pushEnabled ? 'Disable' : 'Enable'}
+              </button>
+            </div>
+          )}
+        </section>
         <section className="card">
           <div className="card__head"><div><h3>Notifications</h3><p>In-app alerts from group activity.</p></div><button type="button" className="button button--tiny button--ghost" onClick={markAllRead}><Check size={14} /> Mark all read</button></div>
           {notifications.length ? (
@@ -600,6 +640,7 @@ export default function Settings() {
           ) : <div className="empty-state empty-state--small">You're all caught up. 🎉</div>}
           <p className="hint" style={{ marginTop: 16 }}><ArrowRight size={13} /> Notifications also create rows in the outbox for delivery and weekly digests.</p>
         </section>
+        </>
       )}
     </div>
   );
