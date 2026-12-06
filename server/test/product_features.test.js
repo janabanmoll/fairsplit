@@ -122,6 +122,116 @@ test('TOTP setup, login challenge, recovery codes and disable', async () => {
   assert.equal(disabled.body.enabled, false);
 });
 
+test('account export omits credentials and deletion preserves shared ledgers while anonymizing the member', async () => {
+  const owner = await createAccount('Account Owner', 'account-owner@test.dev');
+  const collaborator = await createAccount('Account Collaborator', 'account-collaborator@test.dev');
+  const createdGroup = await request('/api/groups', {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: 'Shared account deletion test' },
+  });
+  assert.equal(createdGroup.status, 201);
+  const joined = await request('/api/groups/join', {
+    method: 'POST',
+    token: collaborator.token,
+    workspaceId: collaborator.workspaceId,
+    body: { code: createdGroup.body.group.invite_code },
+  });
+  assert.equal(joined.status, 200);
+  const invitation = getDb().prepare(
+    `INSERT INTO invitations (workspace_id, email, role, token, invited_by, expires_at)
+     VALUES (?, ?, 'member', ?, ?, datetime('now', '+7 days'))`,
+  ).run(owner.workspaceId, collaborator.user.email, 'pending-account-invite-token', owner.user.id);
+
+  const expense = await request(`/api/groups/${createdGroup.body.group.id}/expenses`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: {
+      title: 'Shared dinner',
+      amount: 1200,
+      expense_date: new Date().toISOString().slice(0, 10),
+      payer_id: createdGroup.body.group.my_member_id,
+      split_mode: 'equal',
+      splits: [{ member_id: createdGroup.body.group.my_member_id }, { member_id: joined.body.group.my_member_id }],
+    },
+  });
+  assert.equal(expense.status, 201);
+
+  const exported = await request('/api/auth/data-export', { token: owner.token });
+  assert.equal(exported.status, 200);
+  assert.equal(exported.body.user.email, 'account-owner@test.dev');
+  assert.equal(exported.body.groups.length, 1);
+  assert.equal(Object.hasOwn(exported.body.groups[0], 'invite_code'), false);
+  assert.equal(exported.body.expenses[0].title, 'Shared dinner');
+  assert.equal(Object.hasOwn(exported.body.user, 'password_hash'), false);
+  assert.equal(Object.hasOwn(exported.body.user, 'totp_secret'), false);
+  const collaboratorExport = await request('/api/auth/data-export', { token: collaborator.token });
+  assert.equal(collaboratorExport.body.invitations[0].email, collaborator.user.email);
+  assert.equal(Object.hasOwn(collaboratorExport.body.invitations[0], 'token'), false);
+
+  const rejected = await request('/api/auth/delete-account', {
+    method: 'POST',
+    token: owner.token,
+    body: { password: 'wrong-password', confirmation: 'DELETE' },
+  });
+  assert.equal(rejected.status, 400);
+
+  const deleted = await request('/api/auth/delete-account', {
+    method: 'POST',
+    token: owner.token,
+    body: { password: owner.password, confirmation: 'DELETE' },
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal(deleted.body.deleted, true);
+  assert.equal(getDb().prepare('SELECT id FROM users WHERE id = ?').get(owner.user.id), undefined);
+  assert.equal(getDb().prepare('SELECT id FROM invitations WHERE id = ?').get(Number(invitation.lastInsertRowid)), undefined);
+
+  const workspace = getDb().prepare('SELECT owner_id FROM workspaces WHERE id = ?').get(owner.workspaceId);
+  assert.equal(workspace.owner_id, collaborator.user.id);
+  assert.equal(getDb().prepare('SELECT role FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(owner.workspaceId, collaborator.user.id).role, 'owner');
+  const group = getDb().prepare('SELECT owner_id FROM groups WHERE id = ?').get(createdGroup.body.group.id);
+  assert.equal(group.owner_id, collaborator.user.id);
+  const anonymized = getDb().prepare('SELECT user_id, name, email FROM members WHERE group_id = ? AND user_id IS NULL ORDER BY id LIMIT 1')
+    .get(createdGroup.body.group.id);
+  assert.deepEqual({ ...anonymized }, { user_id: null, name: 'Deleted member', email: '' });
+  const audit = getDb().prepare(
+    "SELECT actor_user_id, metadata, ip_address FROM audit_log WHERE action = 'group.created' AND target_id = ?",
+  ).get(createdGroup.body.group.id);
+  assert.deepEqual({ ...audit }, { actor_user_id: null, metadata: '{}', ip_address: null });
+  assert.equal(getDb().prepare('SELECT id FROM expenses WHERE id = ?').get(expense.body.expense.id).id, expense.body.expense.id);
+  assert.equal((await request('/api/auth/me', { token: owner.token })).status, 401);
+});
+
+test('account deletion requires a valid TOTP code when two-factor authentication is enabled', async () => {
+  const account = await createAccount('Protected Account', 'protected-delete@test.dev');
+  const setup = await request('/api/auth/2fa/setup', { method: 'POST', token: account.token });
+  const enabled = await request('/api/auth/2fa/enable', {
+    method: 'POST',
+    token: account.token,
+    body: { code: totpCode(setup.body.secret) },
+  });
+  assert.equal(enabled.status, 201);
+
+  const missingCode = await request('/api/auth/delete-account', {
+    method: 'POST',
+    token: account.token,
+    body: { password: account.password, confirmation: 'DELETE' },
+  });
+  assert.equal(missingCode.status, 400);
+  assert.ok(getDb().prepare('SELECT id FROM users WHERE id = ?').get(account.user.id));
+
+  const deleted = await request('/api/auth/delete-account', {
+    method: 'POST',
+    token: account.token,
+    body: { password: account.password, code: totpCode(setup.body.secret), confirmation: 'DELETE' },
+  });
+  assert.equal(deleted.status, 200);
+  assert.equal(getDb().prepare('SELECT id FROM users WHERE id = ?').get(account.user.id), undefined);
+  assert.equal(getDb().prepare('SELECT id FROM workspaces WHERE id = ?').get(account.workspaceId), undefined);
+});
+
 test('recurring schedules materialise once per due date and clamp month ends', async () => {
   const account = await createAccount('Recurring Owner', 'recurring@test.dev');
   const group = await request('/api/groups', {

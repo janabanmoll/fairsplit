@@ -314,6 +314,48 @@
         "responses": { "200": { "description": "Password changed" }, "400": { "description": "Invalid or expired token" } }
       }
     },
+    "/api/auth/data-export": {
+      "get": {
+        "tags": ["Auth"],
+        "summary": "Export the signed-in user's account and related group data",
+        "responses": {
+          "200": {
+            "description": "JSON export without password hashes, TOTP secrets, or usable invite tokens",
+            "content": { "application/json": { "schema": { "type": "object", "additionalProperties": true } } }
+          }
+        }
+      }
+    },
+    "/api/auth/delete-account": {
+      "post": {
+        "tags": ["Auth"],
+        "summary": "Permanently delete the signed-in user's account",
+        "description": "Requires the current password, the exact confirmation string DELETE, and a valid TOTP or recovery code when 2FA is enabled. Shared group history is preserved and member identity anonymized when collaborators remain.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["password", "confirmation"],
+                "properties": {
+                  "password": { "type": "string" },
+                  "code": { "type": "string", "description": "Required when 2FA is enabled" },
+                  "confirmation": { "type": "string", "const": "DELETE" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Account deleted",
+            "content": { "application/json": { "schema": { "type": "object", "required": ["success", "deleted"], "properties": { "success": { "type": "boolean", "const": true }, "deleted": { "type": "boolean", "const": true } } } } }
+          },
+          "400": { "description": "Incorrect password, confirmation, or 2FA code" }
+        }
+      }
+    },
     "/api/auth/payment-details": {
       "get": {
         "tags": ["Auth"],

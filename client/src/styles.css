@@ -55,6 +55,8 @@ strong { font-weight: 650; }
 .button--primary:hover { background: #b8ffa1; box-shadow: 0 8px 22px rgba(164, 239, 140, .22); }
 .button--ghost { background: var(--surface); border-color: var(--line); color: var(--ink); }
 .button--ghost:hover { border-color: var(--brand-dark); background: var(--brand-soft); }
+.button--danger { background: var(--danger); color: #fff; }
+.button--danger:hover { background: #c93439; }
 .button--tiny { padding: 6px 11px; font-size: 12.5px; border-radius: 8px; }
 .button--full { width: 100%; }
 .chip {

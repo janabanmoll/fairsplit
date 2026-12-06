@@ -39,6 +39,7 @@ Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relati
 - **Greedy debt simplification** — settlements in at most `n − 1` transfers
 - **UPI settlement links** — save your UPI ID and let debtors open their UPI app with the creditor, INR amount and settlement note prefilled; payments are recorded manually in FairSplit
 - **Group CSV export** — download current expenses and settlements with one row per record and a separate share column for each member
+- **Account data export and deletion** — download account and shared-group data as JSON; permanently delete an account after password and optional 2FA confirmation while transferring shared ownership and anonymizing its member identity
 - Record payments ("settle up"), send a rate-limited reminder to a member who owes you, view history, and **reverse** expenses/payments without destroying history
 - Dashboard with summary cards, category chart and recent activity
 - Responsive UI (desktop sidebar → mobile drawer), loading/empty/error states, toasts
@@ -300,6 +301,7 @@ POST   /api/auth/register | /api/auth/login | /api/auth/google
 GET    /api/auth/me
 GET|PATCH /api/auth/payment-details       GET    /api/auth/2fa/status
 POST   /api/auth/2fa/setup                POST   /api/auth/2fa/enable|disable|recovery-codes
+GET    /api/auth/data-export              POST   /api/auth/delete-account
 GET|POST /api/workspaces                   GET|PATCH /api/workspace
 GET|PATCH /api/workspace/members
 DELETE /api/workspace/members/:userId      GET|POST /api/workspace/invitations
@@ -683,4 +685,4 @@ The client uses `client/.env` → `VITE_API_URL` only if the API is hosted elsew
 
 ## Scope boundaries & next steps
 
-This is not yet a consumer-ready commercial service. Email delivery works via console mode; Resend is optional. Account deletion/export, legal terms and privacy notices reviewed for the operating entity and India launch, receipt uploads, refresh-token rotation, monitoring, backups, support and incident recovery remain launch requirements. The Worker can serve the SPA and `/api/*` from one origin, but deployment still requires a production smoke test.
+This is not yet a consumer-ready commercial service. Email delivery works via console mode; Resend is optional. Legal terms and privacy notices reviewed for the operating entity and India launch, refresh-token rotation, monitoring, backups, support and incident recovery remain launch requirements. The Worker can serve the SPA and `/api/*` from one origin, but deployment still requires a production smoke test.

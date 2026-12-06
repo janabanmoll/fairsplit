@@ -11,6 +11,7 @@ import { config } from '../config.js';
 import { createPersonalWorkspace } from '../services/workspaces.js';
 import { GoogleIdentityError, verifyGoogleIdentityToken } from '../../../shared/googleIdentity.js';
 import { isValidUpiId } from '../../../shared/upi.js';
+import { deleteAccountData, exportAccountData } from '../../../shared/accountData.js';
 import { appUrl, escapeHtml, sendTransactionalEmail } from '../services/email.js';
 import {
   generateBackupCodes,
@@ -396,6 +397,28 @@ router.post('/2fa/recovery-codes', authRequired, (req, res) => {
 
 router.get('/me', authRequired, (req, res) => {
   res.json({ user: req.user });
+});
+
+router.get('/data-export', authRequired, (req, res) => {
+  res.json(exportAccountData(getDb(), req.user.id));
+});
+
+router.post('/delete-account', authRequired, (req, res) => {
+  if (req.body?.confirmation !== 'DELETE') throw badRequest('Type DELETE to confirm account deletion');
+  const secret = str(req.body?.password, 'Password', { max: 128 });
+  const code = str(req.body?.code, 'Authenticator or recovery code', { min: 6, max: 32, optional: true });
+
+  const db = getDb();
+  const user = plain(
+    db.prepare('SELECT password_hash, totp_enabled_at, totp_secret FROM users WHERE id = ?').get(req.user.id),
+  );
+  if (!user || !bcrypt.compareSync(secret, user.password_hash)) throw badRequest('Incorrect password');
+  if (user.totp_enabled_at && (!code || (!verifyTotp(user.totp_secret, code) && !consumeBackupCode(db, req.user.id, code)))) {
+    throw badRequest('That authenticator or recovery code is invalid');
+  }
+
+  transaction(() => deleteAccountData(db, req.user.id));
+  res.json({ success: true, deleted: true });
 });
 
 router.get('/payment-details', authRequired, (req, res) => {
