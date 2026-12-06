@@ -59,5 +59,9 @@ export const MIGRATIONS = [
   {
     "name": "014_push_notifications.sql",
     "sql": "CREATE TABLE IF NOT EXISTS push_subscriptions (\r\n  id           INTEGER PRIMARY KEY AUTOINCREMENT,\r\n  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,\r\n  workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,\r\n  endpoint     TEXT NOT NULL,\r\n  p256dh       TEXT NOT NULL,\r\n  auth         TEXT NOT NULL,\r\n  user_agent   TEXT NOT NULL DEFAULT '',\r\n  created_at   TEXT NOT NULL DEFAULT (datetime('now')),\r\n  updated_at   TEXT NOT NULL DEFAULT (datetime('now')),\r\n  UNIQUE (user_id, endpoint)\r\n);\r\n\r\nCREATE INDEX IF NOT EXISTS idx_push_subscriptions_user\r\n  ON push_subscriptions(user_id);\r\n"
+  },
+  {
+    "name": "015_group_member_removal.sql",
+    "sql": "ALTER TABLE members ADD COLUMN removed_at TEXT;\r\n\r\nCREATE INDEX IF NOT EXISTS idx_members_group_active\r\n  ON members(group_id, removed_at, id);\r\n"
   }
 ];

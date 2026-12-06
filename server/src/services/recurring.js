@@ -54,7 +54,7 @@ function validMemberIds(db, groupId, rawMemberIds) {
   if (!Array.isArray(parsed)) return [];
   const available = new Set(
     db
-      .prepare('SELECT id FROM members WHERE group_id = ?')
+      .prepare('SELECT id FROM members WHERE group_id = ? AND removed_at IS NULL')
       .all(groupId)
       .map((row) => Number(row.id)),
   );
@@ -67,7 +67,7 @@ function runSchedule(db, schedule, today) {
 
   const memberIds = validMemberIds(db, schedule.group_id, schedule.member_ids);
   if (!memberIds.length) throw new Error('The members on this schedule are no longer in the group');
-  if (!db.prepare('SELECT id FROM members WHERE id = ? AND group_id = ?').get(schedule.payer_id, schedule.group_id)) {
+  if (!db.prepare('SELECT id FROM members WHERE id = ? AND group_id = ? AND removed_at IS NULL').get(schedule.payer_id, schedule.group_id)) {
     throw new Error('The payer on this schedule is no longer in the group');
   }
 

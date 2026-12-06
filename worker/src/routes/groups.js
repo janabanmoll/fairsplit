@@ -4,7 +4,7 @@ import { getDb, plain } from '../db.js';
 import { authRequired } from '../middleware/auth.js';
 import { workspaceContext } from '../middleware/workspace.js';
 import { conflict, forbidden, notFound } from '../utils/errors.js';
-import { email, oneOf, str } from '../utils/validate.js';
+import { email, integer, oneOf, str } from '../utils/validate.js';
 import {
   canManageGroup,
   getGroupData,
@@ -16,7 +16,7 @@ import {
 import { balancesWithMembers } from '../services/balances.js';
 import { getLedger } from '../services/ledger.js';
 import { recordAudit } from '../services/audit.js';
-import { notifyUser } from '../services/notifications.js';
+import { notifyGroup, notifyUser } from '../services/notifications.js';
 import { getIdempotentResponse, getIdempotencyKey, storeIdempotentResponse } from '../services/idempotency.js';
 import { paginate } from '../utils/pagination.js';
 import { CURRENCY_CODES } from '../utils/currencies.js';
@@ -39,7 +39,7 @@ function addCurrentUserUpiIds(suggestions, groupId, myMemberId, currency) {
         `SELECT m.id, u.upi_id
          FROM members m
          LEFT JOIN users u ON u.id = m.user_id
-         WHERE m.group_id = ?`,
+         WHERE m.group_id = ? AND m.removed_at IS NULL`,
       )
       .all(groupId)
       .map((member) => [member.id, member.upi_id]),
@@ -57,10 +57,10 @@ router.get('/', (req, res) => {
   const groups = db
     .prepare(
       `SELECT g.*, m.id AS my_member_id,
-              (SELECT COUNT(*) FROM members WHERE group_id = g.id) AS member_count,
+              (SELECT COUNT(*) FROM members WHERE group_id = g.id AND removed_at IS NULL) AS member_count,
               (SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE group_id = g.id AND reversed_at IS NULL) AS total_spent
        FROM groups g
-       JOIN members m ON m.group_id = g.id AND m.user_id = ?
+       JOIN members m ON m.group_id = g.id AND m.user_id = ? AND m.removed_at IS NULL
        WHERE g.workspace_id = ?
        ORDER BY g.created_at DESC, g.id DESC`,
     )
@@ -142,9 +142,19 @@ router.post('/join', (req, res) => {
     }
 
     const existingMember = db
-      .prepare('SELECT id FROM members WHERE group_id = ? AND user_id = ?')
+      .prepare('SELECT id, removed_at FROM members WHERE group_id = ? AND user_id = ?')
       .get(group.id, req.user.id);
-    if (!existingMember) {
+    if (existingMember?.removed_at) {
+      db.prepare('UPDATE members SET removed_at = NULL WHERE id = ?').run(existingMember.id);
+      recordAudit(db, {
+        workspaceId: group.workspace_id,
+        userId: req.user.id,
+        action: 'group.rejoined',
+        targetType: 'group',
+        targetId: group.id,
+        ipAddress: req.ip,
+      });
+    } else if (!existingMember) {
       db.prepare('INSERT INTO members (group_id, user_id, name, email) VALUES (?, ?, ?, ?)').run(group.id, req.user.id, req.user.name, req.user.email);
       recordAudit(db, {
         workspaceId: group.workspace_id,
@@ -189,11 +199,11 @@ router.post('/:id/members', (req, res) => {
 
   const member = transaction(() => {
     if (mail) {
-      const clash = db.prepare('SELECT id FROM members WHERE group_id = ? AND email = ?').get(groupId, mail);
+      const clash = db.prepare('SELECT id FROM members WHERE group_id = ? AND email = ? AND removed_at IS NULL').get(groupId, mail);
       if (clash) throw conflict('This person is already in the group');
     }
     if (linkedUser) {
-      const clash = db.prepare('SELECT id FROM members WHERE group_id = ? AND user_id = ?').get(groupId, linkedUser.id);
+      const clash = db.prepare('SELECT id FROM members WHERE group_id = ? AND user_id = ? AND removed_at IS NULL').get(groupId, linkedUser.id);
       if (clash) throw conflict('This person is already in the group');
     }
 
@@ -203,14 +213,27 @@ router.post('/:id/members', (req, res) => {
     if (linkedUser && !alreadyInWorkspace) {
       db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, ?)').run(req.workspace.id, linkedUser.id, 'member');
     }
-    const result = db
-      .prepare('INSERT INTO members (group_id, user_id, name, email) VALUES (?, ?, ?, ?)')
-      .run(groupId, linkedUser?.id || null, linkedUser?.name || name, mail);
-    const id = Number(result.lastInsertRowid);
+    const removedMember = linkedUser
+      ? db.prepare('SELECT id FROM members WHERE group_id = ? AND user_id = ? AND removed_at IS NOT NULL').get(groupId, linkedUser.id)
+        || db.prepare('SELECT id FROM members WHERE group_id = ? AND email = ? AND removed_at IS NOT NULL').get(groupId, mail)
+      : mail
+        ? db.prepare('SELECT id FROM members WHERE group_id = ? AND email = ? AND removed_at IS NOT NULL').get(groupId, mail)
+        : null;
+    let id;
+    if (removedMember) {
+      id = Number(removedMember.id);
+      db.prepare('UPDATE members SET user_id = ?, name = ?, email = ?, removed_at = NULL WHERE id = ?')
+        .run(linkedUser?.id || null, linkedUser?.name || name, mail, id);
+    } else {
+      const result = db
+        .prepare('INSERT INTO members (group_id, user_id, name, email) VALUES (?, ?, ?, ?)')
+        .run(groupId, linkedUser?.id || null, linkedUser?.name || name, mail);
+      id = Number(result.lastInsertRowid);
+    }
     recordAudit(db, {
       workspaceId: req.workspace.id,
       userId: req.user.id,
-      action: 'group.member_added',
+      action: removedMember ? 'group.member_reactivated' : 'group.member_added',
       targetType: 'member',
       targetId: id,
       metadata: { group_id: groupId, name: linkedUser?.name || name },
@@ -230,6 +253,61 @@ router.post('/:id/members', (req, res) => {
   });
 
   res.status(201).json({ member });
+});
+
+router.delete('/:id/members/:memberId', (req, res) => {
+  const groupId = Number(req.params.id);
+  const group = getGroupForUser(groupId, req);
+  if (!canManageGroup(group, req)) throw forbidden('Only the group owner or a workspace admin can remove group members');
+
+  const memberId = integer(req.params.memberId, 'Member', { min: 1 });
+  const member = plain(
+    getDb().prepare('SELECT * FROM members WHERE id = ? AND group_id = ? AND removed_at IS NULL').get(memberId, groupId),
+  );
+  if (!member) throw notFound('Group member not found');
+  if (member.user_id === group.owner_id) throw conflict('The group owner cannot be removed');
+
+  const data = getGroupData(groupId);
+  const balance = data.balances.get(member.id) || 0;
+  if (balance !== 0) throw conflict('Settle this member’s balance before removing them');
+  if (data.members.length <= 1) throw conflict('A group must keep at least one member');
+
+  const schedules = getDb().prepare(
+    'SELECT payer_id, member_ids FROM recurring_expenses WHERE group_id = ?',
+  ).all(groupId);
+  const usedBySchedule = schedules.some((schedule) => {
+    if (schedule.payer_id === member.id) return true;
+    try {
+      return JSON.parse(schedule.member_ids).includes(member.id);
+    } catch {
+      throw conflict('A recurring schedule could not be verified; update it before removing this member');
+    }
+  });
+  if (usedBySchedule) throw conflict('Delete or replace this member’s recurring schedules before removing them');
+
+  transaction((db) => {
+    db.prepare('UPDATE members SET removed_at = datetime(\'now\') WHERE id = ? AND removed_at IS NULL').run(member.id);
+    recordAudit(db, {
+      workspaceId: req.workspace.id,
+      userId: req.user.id,
+      action: 'group.member_removed',
+      targetType: 'member',
+      targetId: member.id,
+      metadata: { group_id: groupId, name: member.name, balance },
+      ipAddress: req.ip,
+    });
+    notifyGroup(db, {
+      workspaceId: req.workspace.id,
+      groupId,
+      actorId: req.user.id,
+      type: 'group_member_removed',
+      title: `Member removed from ${group.name}`,
+      body: `${member.name} was removed from the group.`,
+      data: { group_id: groupId, member_id: member.id },
+    });
+  });
+
+  res.json({ success: true, removed: true, member_id: member.id, balance });
 });
 
 router.delete('/:id', (req, res) => {

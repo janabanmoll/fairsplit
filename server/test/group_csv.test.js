@@ -64,3 +64,26 @@ test('uses the group currency precision for zero-decimal currencies', () => {
 
   assert.ok(csv.includes('"1234","JPY","0","0"'));
 });
+
+test('keeps removed members in historical CSV share columns', () => {
+  const csv = buildGroupCsv({
+    group: { name: 'Trip', currency: 'INR' },
+    members: [{ id: 10, name: 'Dev' }],
+    expenses: [{
+      expense_date: '2026-04-03',
+      title: 'Dinner',
+      category: 'food',
+      payer_id: 10,
+      payer_name: 'Dev',
+      amount: 1000,
+      splits: [
+        { member_id: 10, member_name: 'Dev', amount: 500 },
+        { member_id: 11, member_name: 'Rai', amount: 500 },
+      ],
+    }],
+    settlements: [],
+  });
+
+  assert.ok(csv.includes('"Share - Dev (#10)","Share - Rai (#11)"'));
+  assert.ok(csv.includes('"5.00","5.00"'));
+});

@@ -522,6 +522,24 @@
         "responses": { "200": { "description": "Group detail" }, "404": { "description": "Not found" } }
       }
     },
+    "/api/groups/{id}/members/{memberId}": {
+      "delete": {
+        "tags": ["Groups"],
+        "summary": "Remove a zero-balance group member while retaining historical records",
+        "description": "Only the group owner or a workspace admin can remove a member. The group owner cannot be removed, and recurring schedules referencing the member must be deleted or updated first.",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } },
+          { "name": "memberId", "in": "path", "required": true, "schema": { "type": "integer" } }
+        ],
+        "responses": {
+          "200": { "description": "Member removed; historical expenses and payments remain" },
+          "403": { "description": "Not allowed to remove group members" },
+          "404": { "description": "Group or member not found" },
+          "409": { "description": "Member has an outstanding balance or is referenced by a recurring schedule" }
+        }
+      }
+    },
     "/api/expenses/{expenseId}": {
       "patch": {
         "tags": ["Expenses"],

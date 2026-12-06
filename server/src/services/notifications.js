@@ -40,7 +40,7 @@ export function notifyUser(db, options) {
 /** Notify every registered member of a group except the person who acted. */
 export function notifyGroup(db, { workspaceId, groupId, actorId, type, title, body = '', data = {} }) {
   const users = db
-    .prepare('SELECT DISTINCT user_id FROM members WHERE group_id = ? AND user_id IS NOT NULL AND user_id <> ?')
+    .prepare('SELECT DISTINCT user_id FROM members WHERE group_id = ? AND removed_at IS NULL AND user_id IS NOT NULL AND user_id <> ?')
     .all(groupId, actorId)
     .map((row) => row.user_id);
 

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Bell, CalendarClock, Check, Copy, Download, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, CalendarClock, Check, Copy, Download, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserMinus, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { CATEGORIES, dateLabel, money, today } from '../lib/format.js';
 import { buildGroupCsv } from '../../../shared/groupCsv.js';
@@ -14,12 +14,14 @@ import ReceiptModal from '../components/ReceiptModal.jsx';
 import SettleModal from '../components/SettleModal.jsx';
 import GroupBudgets from '../components/GroupBudgets.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { createUpiPaymentUri } from '../../../shared/upi.js';
 
 export default function GroupDetail() {
   const { id } = useParams();
   const toast = useToast();
   const { can } = useWorkspace();
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [ledger, setLedger] = useState([]);
   const [recurring, setRecurring] = useState([]);
@@ -38,6 +40,7 @@ export default function GroupDetail() {
   const [memberEmail, setMemberEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [reminderSending, setReminderSending] = useState('');
+  const [removingMemberId, setRemovingMemberId] = useState(null);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
 
@@ -200,6 +203,20 @@ export default function GroupDetail() {
       toast(requestError.message, 'error');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function removeMember(member) {
+    if (!window.confirm(`Remove ${member.name} from this group? Their expense and payment history will be kept.`)) return;
+    setRemovingMemberId(member.id);
+    try {
+      await api(`/groups/${group.id}/members/${member.id}`, { method: 'DELETE' });
+      toast(`${member.name} removed from the group`);
+      load();
+    } catch (requestError) {
+      toast(requestError.message, 'error');
+    } finally {
+      setRemovingMemberId(null);
     }
   }
 
@@ -393,12 +410,27 @@ export default function GroupDetail() {
           <section className="card">
             <div className="card__head"><div><h3>Members</h3><p>{members.length} people in this group</p></div><UsersRound size={18} className="muted" /></div>
             <div className="member-list">
-              {members.map((member) => (
-                <div className="person-row" key={member.id}>
-                  <Avatar name={member.name} size="sm" />
-                  <div className="person-row__name"><strong>{member.name}</strong><small>{member.email || 'Invited member'}</small></div>
-                </div>
-              ))}
+              {members.map((member) => {
+                const balance = balances.find((item) => item.id === member.id)?.balance || 0;
+                return (
+                  <div className="person-row" key={member.id}>
+                    <Avatar name={member.name} size="sm" />
+                    <div className="person-row__name"><strong>{member.name}</strong><small>{member.email || 'Invited member'}</small></div>
+                    {(group.owner_id === user?.id || can('owner', 'admin')) && member.user_id !== group.owner_id && (
+                      <button
+                        type="button"
+                        className="icon-button icon-button--danger"
+                        onClick={() => removeMember(member)}
+                        disabled={balance !== 0 || removingMemberId === member.id}
+                        title={balance !== 0 ? 'Settle this member’s balance before removing them' : 'Remove member'}
+                        aria-label={`Remove ${member.name}`}
+                      >
+                        <UserMinus size={14} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </section>
 

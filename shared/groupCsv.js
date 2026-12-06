@@ -24,7 +24,24 @@ function amountText(minorUnits, currency) {
 
 export function buildGroupCsv({ group, members, expenses, settlements }) {
   const currency = group.currency || 'INR';
-  const memberColumns = members.map((member) => `Share - ${member.name} (#${member.id})`);
+  const exportMembers = new Map(members.map((member) => [member.id, member]));
+  const addExportMember = (id, name) => {
+    if (Number.isInteger(id) && !exportMembers.has(id)) {
+      exportMembers.set(id, { id, name });
+    }
+  };
+  for (const expense of expenses) {
+    addExportMember(expense.payer_id, expense.payer_name);
+    for (const split of expense.splits) {
+      addExportMember(split.member_id, split.member_name);
+    }
+  }
+  for (const settlement of settlements) {
+    addExportMember(settlement.from_id, settlement.from_name);
+    addExportMember(settlement.to_id, settlement.to_name);
+  }
+  const csvMembers = [...exportMembers.values()];
+  const memberColumns = csvMembers.map((member) => `Share - ${member.name} (#${member.id})`);
   const header = [
     'Group',
     'Record type',
@@ -70,7 +87,7 @@ export function buildGroupCsv({ group, members, expenses, settlements }) {
         currency,
         amountText(expense.tax_amount ?? 0, currency),
         amountText(expense.tip_amount ?? 0, currency),
-        ...members.map((member) => (
+        ...csvMembers.map((member) => (
           sharesByMember.has(member.id) ? amountText(sharesByMember.get(member.id), currency) : ''
         )),
       ];
@@ -88,7 +105,7 @@ export function buildGroupCsv({ group, members, expenses, settlements }) {
       currency,
       '',
       '',
-      ...members.map(() => ''),
+      ...csvMembers.map(() => ''),
     ];
   });
 
