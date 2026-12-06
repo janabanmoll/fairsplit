@@ -56,6 +56,19 @@ export function reverseExpense(db, { expenseId, createdBy }) {
   db.prepare('UPDATE expenses SET reversed_at = ? WHERE id = ? AND reversed_at IS NULL').run(stamp(), expenseId);
 }
 
+export function replaceExpenseLedger(db, { expenseId, createdBy }) {
+  const rows = db.prepare(
+    `SELECT l.* FROM ledger_entries l
+     WHERE l.expense_id = ?
+       AND l.reverses_entry_id IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM ledger_entries reversal
+         WHERE reversal.reverses_entry_id = l.id
+       )`,
+  ).all(expenseId);
+  appendReversals(db, rows, { entryType: 'expense_edited', createdBy });
+}
+
 export function reverseSettlement(db, { settlementId, createdBy }) {
   const rows = db
     .prepare('SELECT * FROM ledger_entries WHERE settlement_id = ? AND reverses_entry_id IS NULL')

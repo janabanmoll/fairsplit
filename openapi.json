@@ -522,6 +522,39 @@
         "responses": { "200": { "description": "Group detail" }, "404": { "description": "Not found" } }
       }
     },
+    "/api/expenses/{expenseId}": {
+      "patch": {
+        "tags": ["Expenses"],
+        "summary": "Edit an expense and replace its splits while preserving ledger history",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "expenseId", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title", "amount", "expense_date", "payer_id", "split_mode"],
+                "properties": {
+                  "title": { "type": "string" },
+                  "amount": { "type": "integer" },
+                  "category": { "type": "string" },
+                  "expense_date": { "type": "string", "format": "date" },
+                  "note": { "type": "string" },
+                  "payer_id": { "type": "integer" },
+                  "split_mode": { "type": "string", "enum": ["equal", "amounts", "percent", "items"] },
+                  "splits": { "type": "array", "items": { "$ref": "#/components/schemas/Split" } },
+                  "items": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ItemizedExpenseItem" } },
+                  "tax_amount": { "type": "integer", "minimum": 0 },
+                  "tip_amount": { "type": "integer", "minimum": 0 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Updated expense" }, "400": { "description": "Validation error" }, "403": { "description": "Not allowed to edit this expense" }, "404": { "description": "Expense not found" } }
+      }
+    },
     "/api/groups/{id}/expenses": {
       "get": {
         "tags": ["Expenses"],

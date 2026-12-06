@@ -28,6 +28,7 @@ export default function GroupDetail() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [expenseOpen, setExpenseOpen] = useState(false);
+  const [editingExpense, setEditingExpense] = useState(null);
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [recurringDraft, setRecurringDraft] = useState(null);
   const [receiptExpense, setReceiptExpense] = useState(null);
@@ -268,7 +269,7 @@ export default function GroupDetail() {
           </div>
           {filteredExpenses.length ? (
             <div className="expense-list">
-              {filteredExpenses.map((expense) => <ExpenseRow key={expense.id} expense={expense} currency={group.currency} onDelete={deleteExpense} onReceipt={setReceiptExpense} />)}
+              {filteredExpenses.map((expense) => <ExpenseRow key={expense.id} expense={expense} currency={group.currency} onEdit={setEditingExpense} onDelete={deleteExpense} onReceipt={setReceiptExpense} />)}
             </div>
           ) : (
             <div className="empty-state empty-state--small">
@@ -434,6 +435,7 @@ export default function GroupDetail() {
       </div>
 
       {expenseOpen && <ExpenseModal group={{ ...group, members }} onClose={() => setExpenseOpen(false)} onCreated={load} />}
+      {editingExpense && <ExpenseModal group={{ ...group, members }} expense={editingExpense} onClose={() => setEditingExpense(null)} onCreated={load} />}
       {recurringOpen && <RecurringModal key={recurringDraft ? `${recurringDraft.title}-${recurringDraft.start_date}` : 'new'} group={{ ...group, members }} initialValues={recurringDraft} onClose={() => setRecurringOpen(false)} onCreated={load} />}
       {receiptExpense && <ReceiptModal expense={receiptExpense} group={group} onClose={() => setReceiptExpense(null)} onUpdated={load} />}
       {settlement !== undefined && <SettleModal group={{ ...group, members }} suggestion={settlement} onClose={() => setSettlement(undefined)} onCreated={load} />}
