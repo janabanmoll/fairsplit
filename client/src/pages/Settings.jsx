@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Bell, Check, Copy, CreditCard, Download, History, Mail, ShieldCheck, Trash2, UserPlus, UserRound, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
@@ -47,6 +47,14 @@ export default function Settings() {
   const [accountPassword, setAccountPassword] = useState('');
   const [accountCode, setAccountCode] = useState('');
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const securityRequestId = useRef(0);
+
+  const refreshSecurity = useCallback(async () => {
+    const requestId = ++securityRequestId.current;
+    const result = await api('/auth/2fa/status');
+    if (requestId === securityRequestId.current) setSecurity(result);
+    return result;
+  }, []);
 
   useEffect(() => setWorkspaceName(workspace?.name || ''), [workspace?.name]);
 
@@ -69,18 +77,22 @@ export default function Settings() {
     if (tab === 'audit') {
       api('/workspace/audit?limit=100').then((result) => setAudit(result.events)).catch((error) => setSectionError(error.message));
     }
-    if (tab === 'security') {
-      api('/auth/2fa/status').then(setSecurity).catch((error) => setSectionError(error.message));
-    }
-    if (tab === 'account') {
-      api('/auth/2fa/status').then(setSecurity).catch((error) => setSectionError(error.message));
+    if (tab === 'security' || tab === 'account') {
+      let active = true;
+      refreshSecurity().catch((error) => {
+        if (active) setSectionError(error.message);
+      });
+      return () => {
+        active = false;
+        securityRequestId.current += 1;
+      };
     }
     if (tab === 'notifications') {
       api('/notifications?limit=100')
         .then((result) => setNotifications(result.notifications))
         .catch((error) => setSectionError(error.message));
     }
-  }, [tab, workspace?.id]);
+  }, [tab, workspace?.id, refreshSecurity]);
 
   async function renameWorkspace(event) {
     event.preventDefault();
@@ -234,7 +246,13 @@ export default function Settings() {
       setRecoveryCodes(result.recovery_codes);
       setTwoFactorSetup(null);
       setEnableCode('');
-      setSecurity(await api('/auth/2fa/status'));
+      setSecurity((current) => ({
+        ...current,
+        enabled: result.enabled,
+        pending_setup: false,
+        recovery_codes_remaining: result.recovery_codes.length,
+      }));
+      await refreshSecurity();
       toast('Two-factor authentication enabled');
     } catch (error) {
       setSectionError(error.message);
@@ -255,7 +273,14 @@ export default function Settings() {
       setDisablePassword('');
       setDisableCode('');
       setRecoveryCodes([]);
-      setSecurity(await api('/auth/2fa/status'));
+      setSecurity((current) => ({
+        ...current,
+        enabled: false,
+        enabled_at: null,
+        pending_setup: false,
+        recovery_codes_remaining: 0,
+      }));
+      await refreshSecurity();
       toast('Two-factor authentication disabled');
     } catch (error) {
       setSectionError(error.message);
@@ -276,7 +301,7 @@ export default function Settings() {
       setRecoveryCodes(result.recovery_codes);
       setDisablePassword('');
       setDisableCode('');
-      setSecurity(await api('/auth/2fa/status'));
+      await refreshSecurity();
       toast('New recovery codes generated');
     } catch (error) {
       setSectionError(error.message);
