@@ -26,24 +26,37 @@ function createItem(members) {
   };
 }
 
-export default function ExpenseModal({ group, onClose, onCreated }) {
+export default function ExpenseModal({ group, expense, onClose, onCreated }) {
   const toast = useToast();
-  const [title, setTitle] = useState('');
-  const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState('food');
-  const [expenseDate, setExpenseDate] = useState(today());
-  const [payerId, setPayerId] = useState(group.my_member_id || group.members[0]?.id);
-  const [note, setNote] = useState('');
-  const [mode, setMode] = useState('equal');
-  const [selected, setSelected] = useState(() => new Set(group.members.map((member) => member.id)));
-  const [values, setValues] = useState({});
-  const [items, setItems] = useState(() => [createItem(group.members)]);
-  const [tax, setTax] = useState('');
-  const [tip, setTip] = useState('');
+  const editing = Boolean(expense);
+  const currency = group.currency || 'INR';
+  const initialSplitMode = expense && expense.splits?.length
+    ? (expense.splits.every((split) => split.amount === expense.splits[0]?.amount) ? 'equal' : 'amounts')
+    : 'equal';
+  const [title, setTitle] = useState(expense?.title || '');
+  const [amount, setAmount] = useState(expense && !expense.items?.length ? minorUnitsText(expense.amount, currency) : '');
+  const [category, setCategory] = useState(expense?.category || 'food');
+  const [expenseDate, setExpenseDate] = useState(expense?.expense_date || today());
+  const [payerId, setPayerId] = useState(expense?.payer_id || group.my_member_id || group.members[0]?.id);
+  const [note, setNote] = useState(expense?.note || '');
+  const [mode, setMode] = useState(expense?.items?.length ? 'items' : initialSplitMode);
+  const [selected, setSelected] = useState(() => new Set(expense?.splits?.map((split) => split.member_id) || group.members.map((member) => member.id)));
+  const [values, setValues] = useState(() => Object.fromEntries(
+    (expense?.splits || []).map((split) => [split.member_id, minorUnitsText(split.amount, currency)]),
+  ));
+  const [items, setItems] = useState(() => expense?.items?.length
+    ? expense.items.map((item) => ({
+      key: crypto.randomUUID(),
+      description: item.description,
+      amount: minorUnitsText(item.amount, currency),
+      member_ids: item.shares.map((share) => share.member_id),
+    }))
+    : [createItem(group.members)]);
+  const [tax, setTax] = useState(expense?.tax_amount ? minorUnitsText(expense.tax_amount, currency) : '');
+  const [tip, setTip] = useState(expense?.tip_amount ? minorUnitsText(expense.tip_amount, currency) : '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const currency = group.currency || 'INR';
   const itemAmounts = items.map((item) => toMinorUnits(item.amount, currency));
   const itemSubtotal = itemAmounts.reduce((sum, itemAmount) => sum + itemAmount, 0);
   const taxMinor = toMinorUnits(tax, currency);
@@ -160,7 +173,7 @@ export default function ExpenseModal({ group, onClose, onCreated }) {
 
     setBusy(true);
     try {
-      const expense = {
+      const payload = {
         title: title.trim(),
         amount: totalMinorUnits,
         category,
@@ -172,12 +185,12 @@ export default function ExpenseModal({ group, onClose, onCreated }) {
           ? { items: itemizedItems, tax_amount: taxMinor, tip_amount: tipMinor }
           : { splits }),
       };
-      await api(`/groups/${group.id}/expenses`, {
-        method: 'POST',
-        idempotencyKey: crypto.randomUUID(),
-        body: expense,
+      await api(editing ? `/expenses/${expense.id}` : `/groups/${group.id}/expenses`, {
+        method: editing ? 'PATCH' : 'POST',
+        idempotencyKey: editing ? undefined : crypto.randomUUID(),
+        body: payload,
       });
-      toast('Expense added');
+      toast(editing ? 'Expense updated' : 'Expense added');
       onCreated();
       onClose();
     } catch (requestError) {
@@ -188,7 +201,7 @@ export default function ExpenseModal({ group, onClose, onCreated }) {
   }
 
   return (
-    <Modal title="Add an expense" subtitle="Who paid, and how should it be split?" onClose={onClose} width={620}>
+    <Modal title={editing ? 'Edit expense' : 'Add an expense'} subtitle="Who paid, and how should it be split?" onClose={onClose} width={620}>
       <form onSubmit={submit} className="form">
         <div className="form-grid form-grid--2">
           <label className="field field--wide">
@@ -357,7 +370,7 @@ export default function ExpenseModal({ group, onClose, onCreated }) {
         <div className="form-actions">
           <button type="button" className="button button--ghost" onClick={onClose}>Cancel</button>
           <button type="submit" className="button button--primary" disabled={busy}>
-            <Plus size={17} /> {busy ? 'Adding…' : 'Add expense'}
+            <Plus size={17} /> {busy ? (editing ? 'Saving…' : 'Adding…') : (editing ? 'Save changes' : 'Add expense')}
           </button>
         </div>
       </form>

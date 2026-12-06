@@ -61,6 +61,70 @@ async function createAccount(name, address) {
   };
 }
 
+test('expense edits replace the active split and append ledger history', async () => {
+  const account = await createAccount('Expense Editor', 'expense-editor@test.dev');
+  const group = await request('/api/groups', {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: { name: 'Edit test group' },
+  });
+  assert.equal(group.status, 201);
+  const memberId = group.body.group.my_member_id;
+
+  const created = await request(`/api/groups/${group.body.group.id}/expenses`, {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: {
+      title: 'Original lunch',
+      amount: 1000,
+      category: 'food',
+      expense_date: '2026-12-01',
+      payer_id: memberId,
+      split_mode: 'equal',
+      splits: [{ member_id: memberId }],
+    },
+  });
+  assert.equal(created.status, 201);
+
+  const edited = await request(`/api/expenses/${created.body.expense.id}`, {
+    method: 'PATCH',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: {
+      title: 'Updated lunch',
+      amount: 1250,
+      category: 'shopping',
+      expense_date: '2026-12-02',
+      note: 'Edited expense',
+      payer_id: memberId,
+      split_mode: 'amounts',
+      splits: [{ member_id: memberId, value: 1250 }],
+    },
+  });
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.expense.title, 'Updated lunch');
+  assert.equal(edited.body.expense.amount, 1250);
+  assert.equal(edited.body.expense.category, 'shopping');
+  assert.equal(edited.body.expense.note, 'Edited expense');
+
+  const detail = await request(`/api/groups/${group.body.group.id}`, {
+    token: account.token,
+    workspaceId: account.workspaceId,
+  });
+  assert.equal(detail.status, 200);
+  const expense = detail.body.expenses.find((item) => item.id === created.body.expense.id);
+  assert.equal(expense.title, 'Updated lunch');
+  assert.equal(expense.amount, 1250);
+
+  const reversals = getDb().prepare(
+    `SELECT COUNT(*) AS count FROM ledger_entries
+     WHERE expense_id = ? AND entry_type = 'expense_edited'`,
+  ).get(created.body.expense.id);
+  assert.equal(reversals.count, 2);
+});
+
 test('TOTP setup, login challenge, recovery codes and disable', async () => {
   const account = await createAccount('Two Factor', 'twofactor@test.dev');
 

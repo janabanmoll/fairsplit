@@ -6,7 +6,7 @@ import { badRequest, conflict, forbidden, notFound } from '../utils/errors.js';
 import { integer, isoDate, oneOf, str } from '../utils/validate.js';
 import { calculateSplits } from '../services/splits.js';
 import { calculateItemizedExpense } from '../services/itemizedExpenses.js';
-import { recordExpenseEntries, reverseExpense } from '../services/ledger.js';
+import { recordExpenseEntries, replaceExpenseLedger, reverseExpense } from '../services/ledger.js';
 import { recordAudit } from '../services/audit.js';
 import { notifyGroup } from '../services/notifications.js';
 import { notifyBudgetAlerts } from '../services/budgets.js';
@@ -125,6 +125,107 @@ router.post('/groups/:id/expenses', (req, res) => {
   });
 
   res.status(201).json(expense);
+});
+
+router.patch('/expenses/:expenseId', (req, res) => {
+  if (req.workspace.role === 'viewer') throw forbidden('Viewers cannot edit expenses');
+  const db = getDb();
+  const expense = plain(db.prepare('SELECT * FROM expenses WHERE id = ?').get(Number(req.params.expenseId)));
+  if (!expense) throw notFound('Expense not found');
+
+  const group = getGroupForUser(expense.group_id, req);
+  if (expense.created_by !== req.user.id && !canManageGroup(group, req)) {
+    throw forbidden('Only the person who added this expense or a group admin can edit it');
+  }
+  if (expense.reversed_at) throw conflict('A reversed expense cannot be edited');
+
+  const title = str(req.body?.title, 'Expense title', { min: 2, max: 120 });
+  const amount = integer(req.body?.amount, 'Amount', { min: 1, max: 100_000_000_000 });
+  const category = oneOf(req.body?.category || 'other', CATEGORIES, 'Category');
+  const expenseDate = isoDate(req.body?.expense_date, 'Expense date');
+  const note = str(req.body?.note, 'Note', { max: 500, optional: true });
+  const payerId = integer(req.body?.payer_id, 'Payer', { min: 1 });
+  findMember(expense.group_id, payerId, 'Payer');
+
+  const members = getMembers(expense.group_id);
+  const allowedIds = new Set(members.map((member) => member.id));
+  const splitMode = oneOf(req.body?.split_mode, ['equal', 'amounts', 'percent', 'items'], 'Split mode');
+  const itemized = splitMode === 'items'
+    ? calculateItemizedExpense(req.body?.items, req.body?.tax_amount, req.body?.tip_amount, allowedIds)
+    : null;
+  if (itemized && itemized.amount !== amount) {
+    throw badRequest('Expense amount must equal the item subtotal plus tax and tip');
+  }
+  const splits = itemized?.splits || calculateSplits(amount, splitMode, req.body?.splits, allowedIds);
+  const taxAmount = itemized?.tax_amount || 0;
+  const tipAmount = itemized?.tip_amount || 0;
+
+  const updated = transaction((tx) => {
+    replaceExpenseLedger(tx, { expenseId: expense.id, createdBy: req.user.id });
+    tx.prepare(
+      `UPDATE expenses
+       SET payer_id = ?, title = ?, amount = ?, category = ?, expense_date = ?, note = ?, tax_amount = ?, tip_amount = ?
+       WHERE id = ?`,
+    ).run(payerId, title, amount, category, expenseDate, note, taxAmount, tipAmount, expense.id);
+
+    tx.prepare('DELETE FROM expense_splits WHERE expense_id = ?').run(expense.id);
+    tx.prepare('DELETE FROM expense_items WHERE expense_id = ?').run(expense.id);
+    const insertSplit = tx.prepare('INSERT INTO expense_splits (expense_id, member_id, amount) VALUES (?, ?, ?)');
+    for (const split of splits) insertSplit.run(expense.id, split.member_id, split.amount);
+
+    const storedItems = [];
+    if (itemized) {
+      const insertItem = tx.prepare(
+        'INSERT INTO expense_items (expense_id, description, amount, position) VALUES (?, ?, ?, ?)',
+      );
+      const insertItemSplit = tx.prepare(
+        'INSERT INTO expense_item_splits (item_id, member_id, amount) VALUES (?, ?, ?)',
+      );
+      itemized.items.forEach((item, position) => {
+        const itemResult = insertItem.run(expense.id, item.description, item.amount, position);
+        const itemId = Number(itemResult.lastInsertRowid);
+        for (const share of item.shares) insertItemSplit.run(itemId, share.member_id, share.amount);
+        storedItems.push({ id: itemId, ...item });
+      });
+    }
+
+    recordExpenseEntries(tx, {
+      workspaceId: req.workspace.id,
+      groupId: expense.group_id,
+      expenseId: expense.id,
+      payerId,
+      splits,
+      amount,
+      category,
+      description: title,
+      occurredAt: expenseDate,
+      createdBy: req.user.id,
+    });
+    recordAudit(tx, {
+      workspaceId: req.workspace.id,
+      userId: req.user.id,
+      action: 'expense.edited',
+      targetType: 'expense',
+      targetId: expense.id,
+      metadata: { group_id: expense.group_id, title, amount, category, split_mode: splitMode },
+      ipAddress: req.ip,
+    });
+    notifyGroup(tx, {
+      workspaceId: req.workspace.id,
+      groupId: expense.group_id,
+      actorId: req.user.id,
+      type: 'expense_updated',
+      title: `Expense updated in ${group.name}`,
+      body: `${req.user.name} edited “${title}”.`,
+      data: { group_id: expense.group_id, expense_id: expense.id },
+    });
+    notifyBudgetAlerts(tx, { groupId: expense.group_id, workspaceId: req.workspace.id, expenseDate });
+
+    const updatedExpense = plain(tx.prepare('SELECT * FROM expenses WHERE id = ?').get(expense.id));
+    return { expense: { ...updatedExpense, splits, items: storedItems } };
+  });
+
+  res.json(updated);
 });
 
 router.delete('/expenses/:expenseId', (req, res) => {
