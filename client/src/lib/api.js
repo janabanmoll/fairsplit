@@ -11,6 +11,74 @@ const WORKSPACE_KEY = 'fairsplit_workspace';
 
 let token = localStorage.getItem(STORAGE_KEY);
 let workspaceId = localStorage.getItem(WORKSPACE_KEY);
+const OFFLINE_QUEUE_KEY = 'fairsplit_offline_queue';
+
+function readOfflineQueue() {
+  try {
+    return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+function writeOfflineQueue(queue) {
+  localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(queue));
+  window.dispatchEvent(new CustomEvent('fairsplit:offline-queue', { detail: { pending: queue.length } }));
+}
+
+function queueMutation(path, method, body) {
+  const queue = readOfflineQueue();
+  const idempotencyKey = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  queue.push({
+    id: idempotencyKey,
+    path,
+    method,
+    body,
+    token,
+    workspaceId,
+    createdAt: Date.now(),
+  });
+  writeOfflineQueue(queue);
+  return { queued: true, id: idempotencyKey };
+}
+
+export async function replayOfflineQueue() {
+  if (!navigator.onLine) return 0;
+  const queue = readOfflineQueue();
+  if (!queue.length) return 0;
+
+  let remaining = [];
+  let replayed = 0;
+  for (const item of queue) {
+    try {
+      const response = await fetch(`${BASE}/api${item.path}`, {
+        method: item.method,
+        headers: {
+          ...(item.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(item.token ? { Authorization: `Bearer ${item.token}` } : {}),
+          ...(item.workspaceId ? { 'X-Workspace-Id': String(item.workspaceId) } : {}),
+          'Idempotency-Key': item.id,
+        },
+        body: item.body ? JSON.stringify(item.body) : undefined,
+      });
+      if (response.ok || (response.status >= 400 && response.status < 500)) {
+        replayed += 1;
+      } else {
+        remaining.push(item);
+      }
+    } catch {
+      remaining.push(item);
+    }
+  }
+
+  writeOfflineQueue(remaining);
+  if (replayed > 0) window.dispatchEvent(new Event('fairsplit:offline-replayed'));
+  return replayed;
+}
+
+export function getOfflineQueueCount() {
+  return readOfflineQueue().length;
+}
 
 export function getToken() {
   return token;
@@ -33,6 +101,10 @@ export function setWorkspaceId(value) {
 }
 
 export async function api(path, { method = 'GET', body, signal, idempotencyKey } = {}) {
+  if (method !== 'GET' && !navigator.onLine) {
+    return queueMutation(path, method, body);
+  }
+
   let response;
   try {
     response = await fetch(`${BASE}/api${path}`, {
@@ -85,4 +157,15 @@ export async function api(path, { method = 'GET', body, signal, idempotencyKey }
   }
 
   return data;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => {
+    window.dispatchEvent(new CustomEvent('fairsplit:connectivity', { detail: { online: true } }));
+    replayOfflineQueue();
+  });
+  window.addEventListener('offline', () => {
+    window.dispatchEvent(new CustomEvent('fairsplit:connectivity', { detail: { online: false } }));
+  });
+  if (navigator.onLine) replayOfflineQueue();
 }
