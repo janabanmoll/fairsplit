@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { ArrowRight, Bell, Check, Copy, CreditCard, History, Mail, ShieldCheck, Trash2, UserPlus, UsersRound } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowRight, Bell, Check, Copy, CreditCard, Download, History, Mail, ShieldCheck, Trash2, UserPlus, UserRound, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { dateLabel } from '../lib/format.js';
 import { useAuth } from '../context/AuthContext.jsx';
@@ -9,6 +9,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import Avatar from '../components/Avatar.jsx';
 
 const TABS = [
+  { id: 'account', label: 'Account', icon: UserRound },
   { id: 'team', label: 'Team', icon: UsersRound },
   { id: 'payments', label: 'Payments', icon: CreditCard },
   { id: 'invitations', label: 'Invitations', icon: Mail },
@@ -18,9 +19,10 @@ const TABS = [
 ];
 
 export default function Settings() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const { workspace, can, refresh } = useWorkspace();
   const toast = useToast();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = TABS.some((item) => item.id === params.get('tab')) ? params.get('tab') : 'team';
 
@@ -42,6 +44,9 @@ export default function Settings() {
   const [recoveryCodes, setRecoveryCodes] = useState([]);
   const [disablePassword, setDisablePassword] = useState('');
   const [disableCode, setDisableCode] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
+  const [accountCode, setAccountCode] = useState('');
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
 
   useEffect(() => setWorkspaceName(workspace?.name || ''), [workspace?.name]);
 
@@ -65,6 +70,9 @@ export default function Settings() {
       api('/workspace/audit?limit=100').then((result) => setAudit(result.events)).catch((error) => setSectionError(error.message));
     }
     if (tab === 'security') {
+      api('/auth/2fa/status').then(setSecurity).catch((error) => setSectionError(error.message));
+    }
+    if (tab === 'account') {
       api('/auth/2fa/status').then(setSecurity).catch((error) => setSectionError(error.message));
     }
     if (tab === 'notifications') {
@@ -277,6 +285,50 @@ export default function Settings() {
     }
   }
 
+  async function exportAccountData() {
+    setBusy(true);
+    setSectionError('');
+    try {
+      const data = await api('/auth/data-export');
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `fairsplit-data-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('Account data exported');
+    } catch (error) {
+      setSectionError(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteAccount(event) {
+    event.preventDefault();
+    setBusy(true);
+    setSectionError('');
+    try {
+      await api('/auth/delete-account', {
+        method: 'POST',
+        body: {
+          password: accountPassword,
+          ...(security?.enabled ? { code: accountCode.trim() } : {}),
+          confirmation: deleteConfirmation,
+        },
+      });
+      logout();
+      toast('Your account has been deleted');
+      navigate('/login', { replace: true });
+    } catch (error) {
+      setSectionError(error.message);
+      setBusy(false);
+    }
+  }
+
   return (
     <div className="page-stack">
       <div className="section-head">
@@ -304,6 +356,28 @@ export default function Settings() {
       </div>
 
       {sectionError && <div className="form-error">{sectionError}</div>}
+
+      {tab === 'account' && (
+        <>
+          <section className="card">
+            <div className="card__head"><div><h3>Export your data</h3><p>Download your account details, workspace memberships, group records, receipts, and activity as JSON.</p></div><Download size={18} className="muted" /></div>
+            <button type="button" className="button button--primary" disabled={busy} onClick={exportAccountData}><Download size={16} /> Download my data</button>
+            <p className="hint" style={{ marginTop: 14 }}>Security credentials and active login tokens are never included.</p>
+          </section>
+
+          <section className="card">
+            <div className="card__head"><div><h3>Delete account</h3><p>This permanently removes your login and personal details.</p></div><Trash2 size={18} className="negative" /></div>
+            <div className="invite-notice">Shared group history is preserved when collaborators remain: ownership moves to a collaborator and your member identity is anonymized. Workspaces with no other members, including their groups and records, are permanently deleted. Receipts uploaded by you and your personal notifications are removed.</div>
+            <form className="form" onSubmit={deleteAccount}>
+              <label className="field"><span>Account password</span><input type="password" value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} autoComplete="current-password" required /></label>
+              {security?.enabled && <label className="field"><span>Authenticator or recovery code</span><input value={accountCode} onChange={(event) => setAccountCode(event.target.value)} placeholder="123456" autoComplete="one-time-code" required /></label>}
+              <label className="field"><span>Type DELETE to confirm</span><input value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.target.value)} autoComplete="off" required /></label>
+              <p className="hint">If you signed in with Google and don’t have an account password yet, <Link to="/forgot-password">set one using password recovery</Link> before deleting.</p>
+              <div className="form-actions"><button type="submit" className="button button--danger" disabled={busy || deleteConfirmation !== 'DELETE'}><Trash2 size={16} /> Permanently delete account</button></div>
+            </form>
+          </section>
+        </>
+      )}
 
       {tab === 'team' && (
         <>
