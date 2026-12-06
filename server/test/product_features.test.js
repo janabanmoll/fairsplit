@@ -80,6 +80,8 @@ test('TOTP setup, login challenge, recovery codes and disable', async () => {
   });
   assert.equal(enabled.status, 201);
   assert.equal(enabled.body.recovery_codes.length, 8);
+  const enabledStatus = await request('/api/auth/2fa/status', { token: account.token });
+  assert.equal(enabledStatus.body.enabled, true);
 
   const challenge = await request('/api/auth/login', {
     method: 'POST',
