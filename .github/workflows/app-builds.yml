@@ -36,6 +36,7 @@ jobs:
         run: npm --prefix client run build
         env:
           VITE_FAIRSPLIT_RUNTIME: android
+          VITE_FAIRSPLIT_APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           VITE_IOS_APP_STORE_URL: ${{ vars.IOS_APP_STORE_URL }}
           VITE_GOOGLE_CLIENT_ID: ""
       - name: Create Android project
@@ -44,14 +45,77 @@ jobs:
       - name: Sync Android project
         working-directory: mobile
         run: npx cap sync android
+      - name: Configure signed Android release
+        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: mobile/android
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/fairsplit-release.jks
+          APP_VERSION: ${{ github.ref_name }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] ||
+             [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, and ANDROID_KEY_PASSWORD repository secrets before creating a version tag."
+            exit 1
+          fi
+          version="${APP_VERSION#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tags must use the vMAJOR.MINOR.PATCH format (for example v1.2.3)."
+            exit 1
+          fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/fairsplit-release.jks"
+          python3 - "$version" "$VERSION_CODE" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          gradle_file = pathlib.Path("app/build.gradle")
+          text = gradle_file.read_text()
+          text, code_count = re.subn(r"versionCode\s+\d+", f"versionCode {sys.argv[2]}", text, count=1)
+          text, name_count = re.subn(r'versionName\s+"[^"]+"', f'versionName "{sys.argv[1]}"', text, count=1)
+          if code_count != 1 or name_count != 1:
+              raise SystemExit("Could not set the Android app version in app/build.gradle")
+          build_types = re.search(r"buildTypes\s*\{", text)
+          if not build_types:
+              raise SystemExit("Could not find Android buildTypes in app/build.gradle")
+          text = text[:build_types.start()] + """
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+          """ + text[build_types.start():]
+          release_block = re.search(r"buildTypes\s*\{\s*release\s*\{", text)
+          if not release_block:
+              raise SystemExit("Could not find Android release build type in app/build.gradle")
+          insert_at = release_block.end()
+          text = text[:insert_at] + "\n            signingConfig signingConfigs.release" + text[insert_at:]
+          gradle_file.write_text(text)
+          PY
       - name: Build and verify APK
         working-directory: mobile/android
+        env:
+          IS_RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
-          unzip -t app/build/outputs/apk/debug/app-debug.apk
+          if [ "$IS_RELEASE_TAG" = "true" ]; then
+            ./gradlew --no-daemon assembleRelease
+            apk="app/build/outputs/apk/release/app-release.apk"
+            apksigner verify "$apk"
+          else
+            ./gradlew --no-daemon assembleDebug
+            apk="app/build/outputs/apk/debug/app-debug.apk"
+          fi
+          unzip -t "$apk"
           mkdir -p "$RUNNER_TEMP/fairsplit-apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/fairsplit-apk/fairsplit-android.apk"
+          cp "$apk" "$RUNNER_TEMP/fairsplit-apk/fairsplit-android.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: fairsplit-android-apk
@@ -67,10 +131,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24.22.1"
+      - run: npm ci --prefix client
+      - name: Build local Windows app UI
+        run: npm --prefix client run build
+        env:
+          VITE_FAIRSPLIT_RUNTIME: windows
+          VITE_FAIRSPLIT_APP_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          VITE_API_URL: https://fairstack-api.anmolsikri20022.workers.dev
+          VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
+      - name: Stage Windows app UI
+        shell: pwsh
+        run: |
+          if (Test-Path desktop\client\dist) {
+            Remove-Item desktop\client\dist -Recurse -Force
+          }
+          New-Item -ItemType Directory -Force desktop\client\dist | Out-Null
+          Copy-Item -Path client\dist\* -Destination desktop\client\dist -Recurse -Force
       - name: Install desktop packaging tools
         run: npm install --prefix desktop --no-package-lock --no-audit --no-fund
+      - name: Set Windows release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          if ($version -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Release tags must use the vMAJOR.MINOR.PATCH format (for example v1.2.3)."
+          }
+          npm version $version --no-git-tag-version --prefix desktop
       - name: Build Windows installer
-        run: npm --prefix desktop run dist
+        run: npm --prefix desktop run dist -- --publish never
       - name: Verify installer
         shell: pwsh
         run: |
@@ -78,12 +167,55 @@ jobs:
           if (-not (Test-Path $installer) -or (Get-Item $installer).Length -eq 0) {
             throw "Windows installer was not produced: $installer"
           }
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            foreach ($file in @("desktop\dist\latest.yml", "desktop\dist\FairSplit-Setup.exe.blockmap")) {
+              if (-not (Test-Path $file) -or (Get-Item $file).Length -eq 0) {
+                throw "Windows update metadata was not produced: $file"
+              }
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: fairsplit-windows-installer
           path: desktop/dist/FairSplit-Setup.exe
           if-no-files-found: error
           retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: fairsplit-windows-update
+          path: |
+            desktop/dist/latest.yml
+            desktop/dist/FairSplit-Setup.exe
+            desktop/dist/FairSplit-Setup.exe.blockmap
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-release:
+    name: Publish stable app release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fairsplit-android-apk
+          path: release-assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: fairsplit-windows-update
+          path: release-assets
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release-assets/fairsplit-android.apk
+            release-assets/FairSplit-Setup.exe
+            release-assets/FairSplit-Setup.exe.blockmap
+            release-assets/latest.yml
 
   ios-simulator:
     name: Build iOS simulator app

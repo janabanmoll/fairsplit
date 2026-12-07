@@ -26,8 +26,9 @@ test('detects the Windows app bridge', () => {
   }
 });
 
-test('detects Android and iOS app builds', () => {
+test('detects native app build targets', () => {
   assert.equal(isNativeApp('android'), true);
   assert.equal(isNativeApp('ios'), true);
+  assert.equal(isNativeApp('windows'), true);
   assert.equal(isNativeApp('web'), false);
 });

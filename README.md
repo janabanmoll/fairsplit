@@ -43,7 +43,7 @@ Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relati
 - **UPI settlement links** — save your UPI ID and let debtors open their UPI app with the creditor, INR amount and settlement note prefilled; payments are recorded manually in FairSplit
 - **Group CSV export** — download current expenses and settlements with one row per record and a separate share column for each member
 - **Account data export and deletion** — download account and shared-group data as JSON; permanently delete an account after password and optional 2FA confirmation while transferring shared ownership and anonymizing its member identity
-- **Installable PWA with offline support** — cached app/API responses, an offline status banner, and an idempotent mutation queue that retries queued changes when connectivity returns
+- **Offline support** — the PWA caches app/API responses; installed Android and Windows apps cache recently viewed workspace data and queue supported expense/payment changes until connectivity returns
 - Record payments ("settle up"), send a rate-limited reminder to a member who owes you, view history, and **reverse** expenses/payments without destroying history
 - Dashboard with summary cards, category chart and recent activity
 - Responsive UI (desktop sidebar → mobile drawer), loading/empty/error states, toasts
@@ -206,7 +206,7 @@ npx wrangler pages deploy client/dist --project-name fairsplit --branch main
 
 The production alias is `https://fairsplit-e3w.pages.dev`. `client/public/_redirects` must stay absent: the Worker already uses `not_found_handling = "single-page-application"`, and a `/* /index.html 200` rule makes Workers asset deploys fail with an infinite-redirect error. Cloudflare Pages also falls back to `index.html` automatically when no `404.html` is present.
 
-The Android APK and Windows installer are public GitHub release assets in [`janabanmoll/fairsplit-downloads`](https://github.com/janabanmoll/fairsplit-downloads/releases). The standalone download page is at https://janabanmoll.github.io/fairsplit-downloads/. The download page points to the latest release; keep the asset names `fairsplit-android.apk` and `FairSplit-Setup.exe` when publishing updates. iOS App Store distribution requires Apple signing, an App Store Connect listing, and Apple's review and approval.
+The Android APK and Windows installer are published as assets on version-tagged releases in [`janabanmoll/fairsplit`](https://github.com/janabanmoll/fairsplit/releases). The standalone download page is at https://janabanmoll.github.io/fairsplit-downloads/. Keep the release asset names `fairsplit-android.apk` and `FairSplit-Setup.exe`; Windows updater metadata (`latest.yml` and the installer blockmap) is published with them.
 
 For local Worker testing:
 
@@ -272,27 +272,19 @@ Every user can create unlimited workspaces, groups, members and expenses. Worksp
 
 ## Android, iOS and Windows apps
 
-The public `/downloads` page links to the Android APK and Windows installer. Native builds run online in GitHub Actions; nothing needs to be installed on a developer's computer to build them. Pushes build Android, Windows and iOS simulator test artifacts. Android and Windows downloads are published as assets in the public GitHub releases repository.
+The public `/downloads` page lists stable releases with Android and Windows assets and links to each release's notes. Native builds run online in GitHub Actions; nothing needs to be installed on a developer's computer to build them. Pushes build Android, Windows and iOS simulator test artifacts. Push builds are temporary test artifacts; pushing a `vMAJOR.MINOR.PATCH` tag creates a stable GitHub release containing the Android APK and Windows installer/update metadata. Until the first source-repository release is published, the page falls back to the existing release in `janabanmoll/fairsplit-downloads`.
 
 The downloads route and its navigation links are hidden inside the installed Android, iOS and Windows apps. The public website download page remains available to people who have not installed the app.
 
+The first updater-enabled release must be installed manually; earlier app builds do not have the new updater. Start with a tag newer than the existing `1.0.0` Windows package (for example `v1.0.1`). Previously installed Android APKs signed with a different key may need to be uninstalled before the signed release can be installed.
+
 Web group features include monthly total/category budgets, in-app/email alerts at 80% and 100%, manual settlement reminders (limited to one per debtor/creditor pair per 24 hours), and suggestions when a similarly priced expense repeats on a weekly, monthly or yearly cadence. Each expense can have one compressed JPEG receipt. Receipts are stored in the application database, limited to 900 KB per image and 20 MB per group, and only available to members of that group.
 
-- Android is built as an installable debug APK for testing. A persistent Android signing key is needed before distributing updateable production APKs.
-- Windows is packaged as an unsigned Electron installer. Windows may show a SmartScreen warning until the installer is code-signed.
+- Android release builds use a persistent signing key and show an in-app update prompt; Android still asks the user to confirm sideload installation. Generate the key once with `keytool -genkeypair -v -keystore fairsplit-release.jks -alias fairsplit -keyalg RSA -keysize 2048 -validity 10000`, then store the keystore (Base64 encoded) and its passwords/alias as GitHub repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Never lose or replace this key: Android will reject updates signed with a different key. On Windows PowerShell, copy the encoded keystore value with `[Convert]::ToBase64String([IO.File]::ReadAllBytes("fairsplit-release.jks")) | Set-Clipboard`.
+- Windows bundles the app UI for offline startup and checks for stable releases in the background, prompting before downloading and installing an update. The installer is unsigned, so Windows may show a SmartScreen warning.
+- Installed apps cache recently accessed groups, expenses, balances and ledger data. Offline expense/payment creates and supported edits/reversals are queued and synced when online; unsupported actions still require a connection.
 - iOS builds a simulator artifact on every run. Version tags upload a signed iOS build to App Store Connect when the Apple signing and API secrets listed below are configured. Uploading does not publish the app: complete the App Store listing and submit it for Apple's review in App Store Connect. After approval, set the public listing URL for the downloads page. iOS installs are distributed through the App Store, not a direct IPA download.
-- The Electron app opens the hosted FairSplit service, so it requires an internet connection.
-
-Configure these GitHub repository **variables** for public downloads:
-
-| Variable | Purpose |
-| --- | --- |
-| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account that owns the downloads bucket |
-| `R2_BUCKET_NAME` | Publicly readable R2 bucket for app binaries |
-| `R2_PUBLIC_BASE_URL` | Public bucket URL without a trailing slash; set this as `VITE_DOWNLOADS_BASE_URL` in the Cloudflare Pages build environment too |
-| `IOS_APP_STORE_URL` | Public App Store listing URL after approval; also set `VITE_IOS_APP_STORE_URL` in the Pages build environment |
-
-Configure the R2 **secrets** `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` with an R2 token limited to the downloads bucket. The bucket must have public read access enabled. Tagging a version before these values are configured will fail the publishing job but will not affect ordinary build artifacts.
+- Windows builds use `VITE_API_URL` for the hosted API and optionally `VITE_GOOGLE_CLIENT_ID` for Google sign-in. Configure `VITE_GOOGLE_CLIENT_ID` as a GitHub Actions repository variable for the Windows bundle, and include `http://localhost:41730` in the Google OAuth client's authorized JavaScript origins.
 
 For App Store uploads, configure the GitHub secrets `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64`, `IOS_TEAM_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` and `APP_STORE_CONNECT_API_KEY_BASE64`. Uploads run only for version tags and are skipped until every secret is present. Never commit signing keys or provisioning profiles.
 

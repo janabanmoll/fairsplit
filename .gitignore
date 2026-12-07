@@ -3,6 +3,7 @@ client/dist/
 mobile/android/
 mobile/ios/
 desktop/dist/
+desktop/client/dist/
 server/data/
 .wrangler/
 worker/.wrangler/

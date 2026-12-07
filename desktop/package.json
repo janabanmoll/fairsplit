@@ -20,9 +20,18 @@
     "files": [
       "main.cjs",
       "preload.cjs",
-      "package.json"
+      "package.json",
+      "client/dist/**/*"
     ],
     "artifactName": "FairSplit-Setup.${ext}",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "janabanmoll",
+        "repo": "fairsplit",
+        "releaseType": "release"
+      }
+    ],
     "win": {
       "target": "nsis"
     },
@@ -31,5 +40,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true
     }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }

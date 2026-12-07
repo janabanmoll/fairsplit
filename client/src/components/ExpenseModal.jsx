@@ -185,12 +185,14 @@ export default function ExpenseModal({ group, expense, onClose, onCreated }) {
           ? { items: itemizedItems, tax_amount: taxMinor, tip_amount: tipMinor }
           : { splits }),
       };
-      await api(editing ? `/expenses/${expense.id}` : `/groups/${group.id}/expenses`, {
+      const result = await api(editing ? `/expenses/${expense.id}` : `/groups/${group.id}/expenses`, {
         method: editing ? 'PATCH' : 'POST',
         idempotencyKey: editing ? undefined : crypto.randomUUID(),
         body: payload,
       });
-      toast(editing ? 'Expense updated' : 'Expense added');
+      toast(result.queued
+        ? 'Expense saved offline and will sync when you reconnect'
+        : editing ? 'Expense updated' : 'Expense added');
       onCreated();
       onClose();
     } catch (requestError) {
