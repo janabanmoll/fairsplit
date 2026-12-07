@@ -1,3 +1,5 @@
+import { sendWithResend } from '../../../shared/emailDelivery.js';
+
 let transportOverride = null;
 
 export function setEmailTransport(transport) {
@@ -15,8 +17,10 @@ export async function sendTransactionalEmail({ to, subject, html, text }) {
     return;
   }
 
-  // Production fallback: still throw if no Resend keys (caller must configure).
-  throw new Error('Transactional email is not configured (DEV_EMAIL_MODE must be console or set up Resend)');
+  return sendWithResend(message, {
+    apiKey: process.env.RESEND_API_KEY,
+    from: process.env.EMAIL_FROM,
+  });
 }
 
 export function appUrl(path) {
