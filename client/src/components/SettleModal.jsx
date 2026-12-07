@@ -25,12 +25,12 @@ export default function SettleModal({ group, suggestion, onClose, onCreated }) {
 
     setBusy(true);
     try {
-      await api(`/groups/${group.id}/settlements`, {
+      const result = await api(`/groups/${group.id}/settlements`, {
         method: 'POST',
         idempotencyKey: crypto.randomUUID(),
         body: { from_id: Number(fromId), to_id: Number(toId), amount: toMinorUnits(amount, currency), note: note.trim() },
       });
-      toast('Payment recorded');
+      toast(result.queued ? 'Payment saved offline and will sync when you reconnect' : 'Payment recorded');
       onCreated();
       onClose();
     } catch (requestError) {

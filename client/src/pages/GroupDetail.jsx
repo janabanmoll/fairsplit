@@ -59,6 +59,10 @@ export default function GroupDetail() {
   }, [id]);
 
   useEffect(load, [load]);
+  useEffect(() => {
+    window.addEventListener('fairsplit:offline-replayed', load);
+    return () => window.removeEventListener('fairsplit:offline-replayed', load);
+  }, [load]);
 
   if (loading && !data) return <div className="loading-grid"><div className="skeleton skeleton--hero" /><div className="skeleton skeleton--card" /><div className="skeleton skeleton--card" /></div>;
   if (error || !data) return <div className="empty-state"><h3>Group unavailable</h3><p>{error || 'This group could not be found.'}</p><Link className="button button--primary" to="/groups">Back to groups</Link></div>;
@@ -123,8 +127,8 @@ export default function GroupDetail() {
   async function deleteExpense(expense) {
     if (!window.confirm(`Reverse "${expense.title}"? The original entry stays in the ledger.`)) return;
     try {
-      await api(`/expenses/${expense.id}`, { method: 'DELETE' });
-      toast('Expense reversed — history preserved');
+      const result = await api(`/expenses/${expense.id}`, { method: 'DELETE' });
+      toast(result.queued ? 'Expense reversal queued for sync' : 'Expense reversed — history preserved');
       load();
     } catch (requestError) {
       toast(requestError.message, 'error');
@@ -134,8 +138,8 @@ export default function GroupDetail() {
   async function reverseSettlement(settlement) {
     if (!window.confirm(`Reverse the payment of ${money(settlement.amount, { currency: group.currency })}?`)) return;
     try {
-      await api(`/settlements/${settlement.id}`, { method: 'DELETE' });
-      toast('Payment reversed — history preserved');
+      const result = await api(`/settlements/${settlement.id}`, { method: 'DELETE' });
+      toast(result.queued ? 'Payment reversal queued for sync' : 'Payment reversed — history preserved');
       load();
     } catch (requestError) {
       toast(requestError.message, 'error');

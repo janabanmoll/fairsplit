@@ -5,7 +5,11 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import { isNativeApp } from '../lib/runtime.js';
-import { getOfflineQueueCount, replayOfflineQueue } from '../lib/api.js';
+import {
+  discardFailedOfflineQueue,
+  getOfflineQueueStatus,
+  retryOfflineQueue,
+} from '../lib/api.js';
 import Avatar from './Avatar.jsx';
 import Modal from './Modal.jsx';
 
@@ -29,20 +33,22 @@ export default function Layout() {
   const [workspaceName, setWorkspaceName] = useState('');
   const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
-  const [pendingChanges, setPendingChanges] = useState(getOfflineQueueCount());
+  const [offlineQueue, setOfflineQueue] = useState(getOfflineQueueStatus());
 
   useEffect(() => setMenuOpen(false), [location.pathname]);
   useEffect(() => {
     const updateConnectivity = (event) => setOnline(event.detail.online);
-    const updateQueue = (event) => setPendingChanges(event.detail.pending);
-    const replay = () => replayOfflineQueue();
+    const updateQueue = () => setOfflineQueue(getOfflineQueueStatus());
+    const updateAfterReplay = () => setOfflineQueue(getOfflineQueueStatus());
     window.addEventListener('fairsplit:connectivity', updateConnectivity);
     window.addEventListener('fairsplit:offline-queue', updateQueue);
-    window.addEventListener('fairsplit:offline-replayed', replay);
+    window.addEventListener('fairsplit:offline-replayed', updateAfterReplay);
+    window.addEventListener('fairsplit:offline-replay-failed', updateAfterReplay);
     return () => {
       window.removeEventListener('fairsplit:connectivity', updateConnectivity);
       window.removeEventListener('fairsplit:offline-queue', updateQueue);
-      window.removeEventListener('fairsplit:offline-replayed', replay);
+      window.removeEventListener('fairsplit:offline-replayed', updateAfterReplay);
+      window.removeEventListener('fairsplit:offline-replay-failed', updateAfterReplay);
     };
   }, []);
 
@@ -65,12 +71,43 @@ export default function Layout() {
     }
   }
 
+  async function retryOfflineChanges() {
+    try {
+      await retryOfflineQueue();
+      setOfflineQueue(getOfflineQueueStatus());
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
+  function discardFailedChanges() {
+    if (!window.confirm('Discard the failed offline changes? This cannot be undone.')) return;
+    discardFailedOfflineQueue();
+    setOfflineQueue(getOfflineQueueStatus());
+  }
+
   return (
     <div className="app-shell">
-      {!online && (
-        <div className="offline-banner" role="status">
-          <strong>You are offline</strong>
-          <span>{pendingChanges ? `${pendingChanges} change${pendingChanges === 1 ? '' : 's'} waiting to sync` : 'Previously loaded data may still be available'}</span>
+      {(!online || offlineQueue.pending > 0 || offlineQueue.failed > 0) && (
+        <div className="offline-banner" role={offlineQueue.failed > 0 ? 'alert' : 'status'}>
+          <strong>
+            {offlineQueue.failed > 0
+              ? `${offlineQueue.failed} change${offlineQueue.failed === 1 ? '' : 's'} need attention`
+              : online ? 'Syncing offline changes' : 'You are offline'}
+          </strong>
+          <span>
+            {offlineQueue.failed > 0
+              ? offlineQueue.failures[0]?.error || 'A saved change could not be synced.'
+              : offlineQueue.pending > 0
+                ? `${offlineQueue.pending} change${offlineQueue.pending === 1 ? '' : 's'} waiting to sync`
+                : 'Previously loaded groups and balances may still be available'}
+          </span>
+          {online && offlineQueue.pending + offlineQueue.failed > 0 && (
+            <button type="button" className="button button--tiny button--ghost" onClick={retryOfflineChanges}>Retry sync</button>
+          )}
+          {online && offlineQueue.failed > 0 && (
+            <button type="button" className="button button--tiny button--ghost" onClick={discardFailedChanges}>Discard failed</button>
+          )}
         </div>
       )}
       {menuOpen && <div className="sidebar-scrim" onClick={() => setMenuOpen(false)} />}

@@ -2,10 +2,23 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const nativeBuild = ['android', 'ios', 'windows'].includes(process.env.VITE_FAIRSPLIT_RUNTIME);
+const nativePwaRegisterShim = {
+  name: 'native-pwa-register-shim',
+  enforce: 'pre',
+  resolveId(id) {
+    return id === 'virtual:pwa-register' ? '\0native-pwa-register' : null;
+  },
+  load(id) {
+    return id === '\0native-pwa-register' ? 'export const registerSW = () => {};' : null;
+  },
+};
+
 export default defineConfig({
   plugins: [
     react(),
-    VitePWA({
+    ...(nativeBuild ? [nativePwaRegisterShim] : []),
+    ...(!nativeBuild ? [VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['icon.svg'],
       manifest: {
@@ -48,7 +61,7 @@ export default defineConfig({
           },
         ],
       },
-    }),
+    })] : []),
   ],
   server: {
     port: 5173,

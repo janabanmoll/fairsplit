@@ -8,7 +8,7 @@ compatibility_flags = ["nodejs_compat"]
 # JOBS_TOKEN also is an encrypted secret and authorises the scheduled job endpoint:
 #   npx wrangler secret put JOBS_TOKEN
 [vars]
-ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,https://localhost,capacitor://localhost"
+ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:41730,https://localhost,capacitor://localhost"
 APP_URL = "https://fairsplit-e3w.pages.dev"
 # Without RESEND_API_KEY + EMAIL_FROM, transactional email is logged to the
 # Worker log instead of being delivered. AUTO_VERIFY_EMAILS makes signups work
