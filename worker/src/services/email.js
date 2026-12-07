@@ -1,3 +1,5 @@
+import { sendWithResend } from '../../../shared/emailDelivery.js';
+
 export function appUrl(path, env = globalThis.__FAIRSPLIT_ENV__ || {}) {
   if (!env.APP_URL) throw new Error('APP_URL must be configured for transactional email links');
   const url = new URL(path, env.APP_URL);
@@ -22,6 +24,8 @@ export async function sendTransactionalEmail({ to, subject, html, text }, env = 
     console.info(`[development email] ${subject}\nTo: ${to}\n${text}`);
     return;
   }
-  // If not console mode, throw so the caller (e.g. registration) can decide.
-  throw new Error('Transactional email is not configured');
+  return sendWithResend(message, {
+    apiKey: env.RESEND_API_KEY,
+    from: env.EMAIL_FROM,
+  });
 }

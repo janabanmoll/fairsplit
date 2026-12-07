@@ -154,7 +154,7 @@ demo@fairsplit.app / Demo1234!
 
 The API lives in a separate `worker/` folder, and the same Worker also serves the built React app. The Pages frontend is built with `VITE_API_URL` pointing at the Worker, so it talks to the API cross-origin; the Worker allows `*.pages.dev`, `*.netlify.app`, `*.workers.dev` and localhost origins.
 
-> **Email in this deployment:** `DEV_EMAIL_MODE=console` and `AUTO_VERIFY_EMAILS=true` are set because no Resend key is configured. New accounts are marked verified immediately, so signup works end to end; verification and password-reset links are written to the Worker log (`npx wrangler tail fairstack-api`) instead of being delivered. Remove `DEV_EMAIL_MODE`/`AUTO_VERIFY_EMAILS` and add `RESEND_API_KEY` + `EMAIL_FROM` as Worker secrets for real email verification.
+> **Email delivery:** Verification, password-reset and notification emails use Resend. Before deploying the email-enabled Worker, verify a sender domain in Resend and set encrypted Worker secrets `RESEND_API_KEY` and `EMAIL_FROM` (see below). The Worker requires email verification for new accounts; local development can use `DEV_EMAIL_MODE=console`.
 
 Google sign-in is optional. Create a Google OAuth **Web application** client ID, add each frontend origin (including localhost during development) to its authorized JavaScript origins, then set the same ID as `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID` in the frontend build environment. The Google button is hidden until the frontend value is configured. Google-verified email addresses can sign in or create accounts; existing 2FA accounts still need their authenticator or recovery code.
 
@@ -192,6 +192,16 @@ npx wrangler tail                        # live logs
 ```
 
 The deploy command builds `client/dist` first; Cloudflare serves the SPA and routes `/api/*` to the Worker. Set `APP_URL` and `ALLOWED_ORIGINS` in `worker/wrangler.toml` to the production origin before deploying a custom domain. `wrangler.toml` schedules `*/15 * * * *`; the cron calls `POST /api/internal/jobs` with `JOBS_TOKEN`, which runs due recurring expenses, queue-eligible weekly digests and outbox delivery inside the Durable Object. Secrets are encrypted and intentionally not stored in the repository. If Wrangler reports that the binding name is already in use, run `npx wrangler versions secret put JWT_SECRET`, then deploy the returned version with `npx wrangler versions deploy <version-id>@100 -y`.
+
+Before deploying production email, verify your sending domain in Resend, then configure the API key and a sender address on that verified domain as encrypted Worker secrets:
+
+```powershell
+cd worker
+npx wrangler secret put RESEND_API_KEY
+npx wrangler secret put EMAIL_FROM
+```
+
+The Worker keeps `AUTO_VERIFY_EMAILS=false`; users must follow the delivered verification link before signing in. The same Resend configuration sends password-reset emails and queued notification emails.
 
 ### Deploy the Pages frontend
 
@@ -443,7 +453,7 @@ D1's binding API is asynchronous; this codebase's services are synchronous and c
 
 ### What is intentionally not implemented yet
 
-Refresh-token rotation, CSRF tokens (the API uses a bearer header, not cookies), account deletion/data export workflows and per-record field-level permissions are not yet implemented. Account verification, password recovery and outbox delivery require a configured Resend sender in production (`DEV_EMAIL_MODE=console` is local-only). The cron/job endpoint requires a `JOBS_TOKEN`; keep it secret and do not expose it to browsers. Production must use encrypted Worker secrets for JWT, jobs and Resend credentials; no fallback JWT secret is accepted.
+Refresh-token rotation, CSRF tokens (the API uses a bearer header, not cookies), and per-record field-level permissions are not yet implemented. Account verification, password recovery and outbox delivery use Resend in production (`DEV_EMAIL_MODE=console` is local-only). The cron/job endpoint requires a `JOBS_TOKEN`; keep it secret and do not expose it to browsers. Production must use encrypted Worker secrets for JWT, jobs and Resend credentials; no fallback JWT secret is accepted.
 
 Audit events are written for invitations, role changes, expense/payment creation and reversals. The audit view is available to workspace owners and admins.
 
@@ -621,7 +631,7 @@ Rotate the JWT secret with `npx wrangler versions secret put JWT_SECRET`, then d
 | Sudden `429` wave | `rate_limits` bucket count, shared client IP behind a proxy, or a tightened window |
 | Unexpected `401` after `revoke-all` | Token version incremented; the client must sign in again |
 | Duplicate-looking writes | Check whether the client sends a reused or missing `Idempotency-Key` |
-| Outbox remains `queued`/`failed` | Delivery depends on `DEV_EMAIL_MODE`; see the email service notes above |
+| Outbox remains `queued`/`failed` | Check `RESEND_API_KEY`, `EMAIL_FROM`, sender-domain verification and Worker logs |
 | Recurring expenses missing | Check `next_run_date`, `active`, `last_error`, and whether the 15-minute job ran |
 | Login suddenly demands a code | 2FA is enabled; use an authenticator code or an unused recovery code |
 | Ledger totals disagree | Run `npm test`; verify migrations `004` and `005` were applied |
@@ -639,7 +649,7 @@ A five-minute interview demo that shows the complex parts, not just CRUD:
 6. **Switch workspace** and try to open the first workspace's group by ID. The `404` demonstrates tenant isolation; the audit view shows the actor and metadata behind the actions.
 7. **Schedule a recurring expense** from the group page, then run `/api/workspace/recurring/run` with a future `today` value to show catch-up dates created exactly once.
 8. **Open Settings → Security** to enable 2FA with an authenticator app, save the eight recovery codes, then sign out and sign back in to demonstrate the `totp_required` challenge.
-9. **Open Settings → Notifications** and send a weekly digest, then deliver the outbox; show queued → sent status and the email in the console transport.
+9. **Open Settings → Notifications** and send a weekly digest, then deliver the outbox; show queued → sent status and the email in the local console transport.
 10. **Send the same expense twice** with an `Idempotency-Key` in an API client to show one expense and one replayed response, then call `POST /api/auth/revoke-all` and watch the old token fail.
 
 ## Environment variables
@@ -653,10 +663,10 @@ A five-minute interview demo that shows the complex parts, not just CRUD:
 | `FAIRSPLIT_DB_PATH` | `./server/data/fairsplit.db` | SQLite file location |
 | `ALLOWED_ORIGINS` | localhost:5173 | Comma-separated CORS origins |
 | `APP_URL` | localhost:5173 | Origin used to build verification and reset links |
-| `RESEND_API_KEY` | unset | Not required; email delivery uses console mode |
-| `EMAIL_FROM` | unset | Not required; email delivery uses console mode |
+| `RESEND_API_KEY` | unset | Resend API key; required for production email |
+| `EMAIL_FROM` | unset | Sender address on a verified Resend domain; required for production email |
 | `DEV_EMAIL_MODE` | `console` in local templates | Prints account links locally; never enable in production |
-| `AUTO_VERIFY_EMAILS` | `false` | Demo/self-host only: marks new accounts verified without sending email; keep off when email is configured |
+| `AUTO_VERIFY_EMAILS` | `false` | Demo/self-host only: marks new accounts verified without sending email; keep off in production |
 | `GOOGLE_CLIENT_ID` | unset | Optional Google OAuth web client ID used by the API to verify Google ID tokens |
 | `VITE_GOOGLE_CLIENT_ID` | unset | Optional same Google OAuth client ID, embedded at frontend build time |
 | `VAPID_PUBLIC_KEY` | unset | Web Push application server public key |
@@ -697,4 +707,4 @@ Paste each generated value when Wrangler prompts. Keep the private key secret. A
 
 ## Scope boundaries & next steps
 
-This is not yet a consumer-ready commercial service. Email delivery works via console mode; Resend is optional. Legal terms and privacy notices reviewed for the operating entity and India launch, refresh-token rotation, monitoring, backups, support and incident recovery remain launch requirements. The Worker can serve the SPA and `/api/*` from one origin, but deployment still requires a production smoke test.
+This is not yet a consumer-ready commercial service. Production email delivery requires a verified Resend sender and encrypted credentials. Legal terms and privacy notices reviewed for the operating entity and India launch, refresh-token rotation, monitoring, backups, support and incident recovery remain launch requirements. The Worker can serve the SPA and `/api/*` from one origin, but deployment still requires a production smoke test.
