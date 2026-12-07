@@ -206,7 +206,7 @@ npx wrangler pages deploy client/dist --project-name fairsplit --branch main
 
 The production alias is `https://fairsplit-e3w.pages.dev`. `client/public/_redirects` must stay absent: the Worker already uses `not_found_handling = "single-page-application"`, and a `/* /index.html 200` rule makes Workers asset deploys fail with an infinite-redirect error. Cloudflare Pages also falls back to `index.html` automatically when no `404.html` is present.
 
-The Android APK and Windows installer are published as assets on version-tagged releases in [`janabanmoll/fairsplit`](https://github.com/janabanmoll/fairsplit/releases). The standalone download page is at https://janabanmoll.github.io/fairsplit-downloads/. Keep the release asset names `fairsplit-android.apk` and `FairSplit-Setup.exe`; Windows updater metadata (`latest.yml` and the installer blockmap) is published with them.
+The Android APK and Windows installer are published as assets on version-tagged releases in [`janabanmoll/fairsplit`](https://github.com/janabanmoll/fairsplit/releases). The website's downloads page is currently paused; `/downloads` redirects to the home page and the website no longer promotes app downloads. Keep the release asset names `fairsplit-android.apk` and `FairSplit-Setup.exe`; Windows updater metadata (`latest.yml` and the installer blockmap) is published with them.
 
 For local Worker testing:
 
@@ -270,11 +270,9 @@ fairsplit/
 
 Every user can create unlimited workspaces, groups, members and expenses. Workspace invitations, team roles and the audit log are available without subscriptions or paid feature gates.
 
-## Android, iOS and Windows apps
+## Optional Android, iOS and Windows apps
 
-The public `/downloads` page lists stable releases with Android and Windows assets and links to each release's notes. Native builds run online in GitHub Actions; nothing needs to be installed on a developer's computer to build them. Pushes build Android, Windows and iOS simulator test artifacts. Push builds are temporary test artifacts; pushing a `vMAJOR.MINOR.PATCH` tag creates a stable GitHub release containing the Android APK and Windows installer/update metadata. Until the first source-repository release is published, the page falls back to the existing release in `janabanmoll/fairsplit-downloads`.
-
-The downloads route and its navigation links are hidden inside the installed Android, iOS and Windows apps. The public website download page remains available to people who have not installed the app.
+Native builds run online in GitHub Actions; nothing needs to be installed on a developer's computer to build them. Pushes build Android, Windows and iOS simulator test artifacts. Push builds are temporary test artifacts; pushing a `vMAJOR.MINOR.PATCH` tag creates a stable GitHub release containing the Android APK and Windows installer/update metadata. The website is currently focused on the web app: `/downloads` redirects to the home page, and there are no app download links in website navigation or sign-in.
 
 The first updater-enabled release must be installed manually; earlier app builds do not have the new updater. Start with a tag newer than the existing `1.0.0` Windows package (for example `v1.0.1`). Previously installed Android APKs signed with a different key may need to be uninstalled before the signed release can be installed.
 
@@ -283,7 +281,7 @@ Web group features include monthly total/category budgets, in-app/email alerts a
 - Android release builds use a persistent signing key and show an in-app update prompt; Android still asks the user to confirm sideload installation. Generate the key once with `keytool -genkeypair -v -keystore fairsplit-release.jks -alias fairsplit -keyalg RSA -keysize 2048 -validity 10000`, then store the keystore (Base64 encoded) and its passwords/alias as GitHub repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD`. Never lose or replace this key: Android will reject updates signed with a different key. On Windows PowerShell, copy the encoded keystore value with `[Convert]::ToBase64String([IO.File]::ReadAllBytes("fairsplit-release.jks")) | Set-Clipboard`.
 - Windows bundles the app UI for offline startup and checks for stable releases in the background, prompting before downloading and installing an update. The installer is unsigned, so Windows may show a SmartScreen warning.
 - Installed apps cache recently accessed groups, expenses, balances and ledger data. Offline expense/payment creates and supported edits/reversals are queued and synced when online; unsupported actions still require a connection.
-- iOS builds a simulator artifact on every run. Version tags upload a signed iOS build to App Store Connect when the Apple signing and API secrets listed below are configured. Uploading does not publish the app: complete the App Store listing and submit it for Apple's review in App Store Connect. After approval, set the public listing URL for the downloads page. iOS installs are distributed through the App Store, not a direct IPA download.
+- iOS builds a simulator artifact on every run. Version tags upload a signed iOS build to App Store Connect when the Apple signing and API secrets listed below are configured. Uploading does not publish the app: complete the App Store listing and submit it for Apple's review in App Store Connect. iOS installs are distributed through the App Store, not a direct IPA download.
 - Windows builds use `VITE_API_URL` for the hosted API and optionally `VITE_GOOGLE_CLIENT_ID` for Google sign-in. Configure `VITE_GOOGLE_CLIENT_ID` as a GitHub Actions repository variable for the Windows bundle, and include `http://localhost:41730` in the Google OAuth client's authorized JavaScript origins.
 
 For App Store uploads, configure the GitHub secrets `IOS_CERTIFICATE_P12_BASE64`, `IOS_CERTIFICATE_PASSWORD`, `IOS_PROVISIONING_PROFILE_BASE64`, `IOS_TEAM_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID` and `APP_STORE_CONNECT_API_KEY_BASE64`. Uploads run only for version tags and are skipped until every secret is present. Never commit signing keys or provisioning profiles.

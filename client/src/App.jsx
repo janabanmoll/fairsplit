@@ -10,7 +10,6 @@ import Groups from './pages/Groups.jsx';
 import GroupDetail from './pages/GroupDetail.jsx';
 import Settings from './pages/Settings.jsx';
 import AccountAction from './pages/AccountAction.jsx';
-import Downloads from './pages/Downloads.jsx';
 import { isNativeApp } from './lib/runtime.js';
 import NativeUpdateCheck from './components/NativeUpdateCheck.jsx';
 
@@ -40,7 +39,7 @@ export default function App() {
             <Route path="/forgot-password" element={<AccountAction mode="forgot" />} />
             <Route path="/resend-verification" element={<AccountAction mode="resend" />} />
             <Route path="/reset-password" element={<AccountAction mode="reset" />} />
-            <Route path="/downloads" element={isNativeApp() ? <Navigate to="/" replace /> : <Downloads />} />
+            <Route path="/downloads" element={<Navigate to="/" replace />} />
             <Route element={<ProtectedRoute />}>
               <Route element={<WorkspaceProvider><Layout /></WorkspaceProvider>}>
                 <Route index element={<Dashboard />} />

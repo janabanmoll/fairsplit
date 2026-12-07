@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, Building2, Check, ChevronDown, Download, LayoutDashboard, LogOut, Menu, Plus, Settings, UsersRound, Wallet, X } from 'lucide-react';
+import { Bell, Building2, Check, ChevronDown, LayoutDashboard, LogOut, Menu, Plus, Settings, UsersRound, Wallet, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
@@ -17,7 +17,6 @@ function pageTitle(pathname) {
   if (pathname === '/') return 'Overview';
   if (pathname.startsWith('/groups/')) return 'Group details';
   if (pathname.startsWith('/settings')) return 'Workspace settings';
-  if (pathname.startsWith('/downloads')) return 'Get FairSplit';
   return 'Your groups';
 }
 
@@ -158,7 +157,6 @@ export default function Layout() {
             <Plus size={18} /> New group
           </button>
           <NavLink to="/settings" className={linkClass}><Settings size={18} /> Workspace settings</NavLink>
-          {!isNativeApp() && <NavLink to="/downloads" className={linkClass}><Download size={18} /> Get the app</NavLink>}
         </nav>
 
         <div className="sidebar__tip">

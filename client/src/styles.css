@@ -336,38 +336,6 @@ strong { font-weight: 650; }
 .google-signin__divider { display: block; margin-bottom: 14px; text-align: center; color: var(--muted); font-size: 12px; }
 .google-signin__button { display: flex; justify-content: center; min-height: 40px; }
 
-/* ---------- App downloads ---------- */
-.downloads-page { min-height: 100vh; padding: 44px 24px 64px; background: radial-gradient(ellipse at 50% 0, #163c28 0, transparent 48%), var(--bg); }
-.downloads-page__inner { width: min(100%, 1080px); margin: 0 auto; }
-.downloads-page__brand { display: inline-flex; align-items: center; gap: 10px; margin-bottom: 54px; }
-.downloads-page__brand .brand__mark { color: #102514; }
-.downloads-page__back { float: right; }
-.downloads-hero { max-width: 720px; margin: 0 auto 34px; text-align: center; }
-.downloads-hero h1 { margin: 12px 0; font-size: clamp(32px, 5vw, 52px); letter-spacing: -.045em; }
-.downloads-hero p { color: var(--muted); line-height: 1.7; }
-.release-list { display: grid; max-width: 860px; gap: 16px; margin: 0 auto; }
-.release-card { padding: 22px; border: 1px solid var(--line); border-radius: 17px; background: rgba(13, 36, 23, .92); box-shadow: var(--shadow); }
-.release-card__header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-.release-card__header h2 { margin: 8px 0 0; font-size: 21px; }
-.release-card__header time { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.release-card__eyebrow { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 12px; font-weight: 700; }
-.release-card__badge { padding: 4px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand); text-transform: uppercase; }
-.release-card__downloads { display: grid; gap: 10px; margin-top: 20px; }
-.release-download { display: flex; align-items: center; gap: 13px; padding: 13px; border: 1px solid var(--line); border-radius: 13px; }
-.release-download__icon { display: grid; width: 40px; height: 40px; flex: 0 0 auto; place-items: center; border: 1px solid #31563a; border-radius: 12px; background: var(--brand-soft); color: var(--brand); }
-.release-download__copy { display: grid; flex: 1; gap: 4px; }
-.release-download__copy strong { font-size: 14px; }
-.release-download__copy span { color: var(--muted); font-size: 12px; line-height: 1.5; }
-.release-download .button { flex: 0 0 auto; }
-.release-download .button:disabled { border-color: var(--line); background: #10251a; color: var(--muted); opacity: 1; }
-.release-card__notes { display: inline-flex; align-items: center; gap: 5px; margin-top: 16px; color: var(--brand); font-size: 13px; }
-.release-message, .release-notice { padding: 20px; border: 1px solid var(--line); border-radius: 14px; color: var(--muted); line-height: 1.6; text-align: center; }
-.release-message p { margin-bottom: 8px; }
-.release-message a { display: inline-flex; align-items: center; gap: 5px; color: var(--brand); }
-.release-notice { margin: 0; padding: 12px 16px; font-size: 13px; }
-.downloads-note { max-width: 720px; margin: 24px auto 0; color: var(--muted); font-size: 12px; line-height: 1.65; text-align: center; }
-.downloads-note a { color: var(--brand); text-decoration: underline; }
-
 /* ---------- Dashboard ---------- */
 .hero {
   position: relative; overflow: hidden; display: flex; justify-content: space-between; align-items: center; gap: 26px;
@@ -574,14 +542,6 @@ strong { font-weight: 650; }
   .auth-showcase { display: none; }
 }
 @media (max-width: 620px) {
-  .downloads-page { padding: 24px 18px 40px; }
-  .downloads-page__brand { margin-bottom: 38px; }
-  .downloads-page__back { float: none; display: inline-flex; margin-left: 12px; }
-  .release-card { padding: 16px; }
-  .release-card__header { flex-direction: column; }
-  .release-download { flex-wrap: wrap; }
-  .release-download__copy { min-width: calc(100% - 58px); }
-  .release-download .button { width: 100%; }
   .stat-grid, .group-grid, .loading-grid { grid-template-columns: 1fr; }
   .form-grid--2, .inline-form { grid-template-columns: 1fr; }
   .hero { flex-direction: column; align-items: stretch; padding: 24px; }

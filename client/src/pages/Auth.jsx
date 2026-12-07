@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, CheckCircle2, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck, Sparkles, UserRound, Wallet } from 'lucide-react';
 import { useAuth } from '../context/AuthContext.jsx';
 import { api, setWorkspaceId } from '../lib/api.js';
-import { isNativeApp } from '../lib/runtime.js';
 import { useToast } from '../context/ToastContext.jsx';
 
 let googleIdentityScriptPromise;
@@ -238,7 +237,6 @@ export default function Auth({ mode }) {
             {isLogin ? "Don't have an account? " : 'Already have an account? '}
             <Link to={isLogin ? '/register' : '/login'}>{isLogin ? 'Create one' : 'Sign in'}</Link>
           </p>
-          {!isNativeApp() && <p className="auth-switch"><Link to="/downloads">Get FairSplit for your devices</Link></p>}
         </div>
       </section>
     </div>
