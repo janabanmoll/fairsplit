@@ -1227,3 +1227,95 @@ test('group members can be removed only at zero balance and historical records s
   assert.equal(reactivated.body.member.id, friendMemberId);
   assert.equal(getDb().prepare('SELECT removed_at FROM members WHERE id = ?').get(friendMemberId).removed_at, null);
 });
+
+test('group analytics honors date filters, cumulative balances, and the signed-in member', async () => {
+  getDb().prepare('DELETE FROM rate_limits').run();
+  const owner = await createAccount('Analytics Owner', 'analytics-owner@test.dev');
+  const friend = await createAccount('Analytics Friend', 'analytics-friend@test.dev');
+  const createdGroup = await request('/api/groups', {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: 'Analytics Group' },
+  });
+  assert.equal(createdGroup.status, 201);
+
+  const groupId = createdGroup.body.group.id;
+  const ownerMemberId = createdGroup.body.group.my_member_id;
+  const joined = await request('/api/groups/join', {
+    method: 'POST',
+    token: friend.token,
+    body: { code: createdGroup.body.group.invite_code },
+  });
+  assert.equal(joined.status, 200);
+  const friendMemberId = joined.body.group.my_member_id;
+  const workspaceId = joined.body.workspace_id;
+
+  const dateDaysAgo = (days) => {
+    const date = new Date();
+    date.setUTCDate(date.getUTCDate() - days);
+    return date.toISOString().slice(0, 10);
+  };
+  const createExpense = (title, amount, expenseDate) => request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: {
+      title,
+      amount,
+      category: 'food',
+      expense_date: expenseDate,
+      payer_id: ownerMemberId,
+      split_mode: 'equal',
+      splits: [{ member_id: ownerMemberId }, { member_id: friendMemberId }],
+    },
+  });
+
+  assert.equal((await createExpense('Older expense', 10000, dateDaysAgo(40))).status, 201);
+  assert.equal((await createExpense('Recent expense', 4000, dateDaysAgo(2))).status, 201);
+  const settlement = await request(`/api/groups/${groupId}/settlements`, {
+    method: 'POST',
+    token: friend.token,
+    workspaceId,
+    body: { from_id: friendMemberId, to_id: ownerMemberId, amount: 1000 },
+  });
+  assert.equal(settlement.status, 201);
+
+  const weekly = await request(`/api/groups/${groupId}/analytics?period=week&group_by=day`, {
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(weekly.status, 200);
+  assert.equal(weekly.body.analytics.summary.total_expenses, 4000);
+  assert.equal(weekly.body.analytics.summary.expense_count, 1);
+  assert.equal(weekly.body.analytics.summary.total_settlements, 1000);
+  assert.equal(weekly.body.analytics.summary.net_balance, 6000);
+  assert.equal(weekly.body.analytics.my_member_id, ownerMemberId);
+
+  const startDate = dateDaysAgo(7);
+  const endDate = dateDaysAgo(1);
+  const historicalWindow = await request(
+    `/api/groups/${groupId}/analytics?start_date=${startDate}&end_date=${endDate}&group_by=day`,
+    { token: owner.token, workspaceId: owner.workspaceId },
+  );
+  assert.equal(historicalWindow.status, 200);
+  assert.equal(historicalWindow.body.analytics.summary.total_expenses, 4000);
+  assert.equal(historicalWindow.body.analytics.summary.total_settlements, 0);
+  assert.equal(historicalWindow.body.analytics.summary.net_balance, 6000);
+  assert.equal(historicalWindow.body.analytics.balanceTrend.at(-1).balances[ownerMemberId], 7000);
+  assert.equal(historicalWindow.body.analytics.memberComparison.find((member) => member.member_id === ownerMemberId).balance, 6000);
+
+  const friendView = await request(`/api/groups/${groupId}/analytics?period=week`, {
+    token: friend.token,
+    workspaceId,
+  });
+  assert.equal(friendView.status, 200);
+  assert.equal(friendView.body.analytics.my_member_id, friendMemberId);
+  assert.equal(friendView.body.analytics.summary.net_balance, -6000);
+
+  const invalidRange = await request(`/api/groups/${groupId}/analytics?start_date=${dateDaysAgo(1)}&end_date=${dateDaysAgo(2)}`, {
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(invalidRange.status, 400);
+});
