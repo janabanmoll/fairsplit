@@ -13,6 +13,7 @@
     { "name": "Auth" },
     { "name": "Workspace" },
     { "name": "Groups" },
+    { "name": "Analytics" },
     { "name": "Expenses" },
     { "name": "Budgets" },
     { "name": "Recurring" },
@@ -520,6 +521,63 @@
         "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
         "responses": { "200": { "description": "Group detail" }, "404": { "description": "Not found" } }
+      }
+    },
+    "/api/groups/{id}/analytics": {
+      "get": {
+        "tags": ["Analytics"],
+        "summary": "Get date-filtered group expense analytics and current balances",
+        "description": "Period totals include expenses and settlements within the selected date range. Current balances use all unreversed expenses and settlements.",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } },
+          {
+            "name": "period",
+            "in": "query",
+            "schema": { "type": "string", "enum": ["day", "week", "month", "quarter", "year", "all"], "default": "month" }
+          },
+          { "name": "start_date", "in": "query", "description": "Inclusive YYYY-MM-DD start date; overrides the period start", "schema": { "type": "string", "format": "date" } },
+          { "name": "end_date", "in": "query", "description": "Inclusive YYYY-MM-DD end date; defaults to today", "schema": { "type": "string", "format": "date" } },
+          {
+            "name": "group_by",
+            "in": "query",
+            "description": "Time-series bucket size; inferred from the selected period when omitted",
+            "schema": { "type": "string", "enum": ["day", "week", "month"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Analytics for the selected group and date range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["analytics"],
+                  "properties": {
+                    "analytics": {
+                      "type": "object",
+                      "required": ["my_member_id", "summary", "byCategory", "byMember", "byTime", "balanceTrend", "memberComparison", "topExpenses", "currency", "period"],
+                      "properties": {
+                        "my_member_id": { "type": "integer" },
+                        "summary": { "type": "object", "description": "Selected-period totals and all-time group balances" },
+                        "byCategory": { "type": "array", "items": { "type": "object" } },
+                        "byMember": { "type": "array", "items": { "type": "object" } },
+                        "byTime": { "type": "array", "items": { "type": "object" } },
+                        "balanceTrend": { "type": "array", "items": { "type": "object" } },
+                        "memberComparison": { "type": "array", "items": { "type": "object" } },
+                        "topExpenses": { "type": "array", "items": { "type": "object" } },
+                        "currency": { "type": "string" },
+                        "period": { "type": "object", "required": ["start", "end", "groupBy"] }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid period, date, grouping or range" },
+          "404": { "description": "Group not found" }
+        }
       }
     },
     "/api/groups/{id}/members/{memberId}": {

@@ -9,6 +9,7 @@ import Dashboard from './pages/Dashboard.jsx';
 import Groups from './pages/Groups.jsx';
 import GroupDetail from './pages/GroupDetail.jsx';
 import Settings from './pages/Settings.jsx';
+import Analytics from './pages/Analytics.jsx';
 import AccountAction from './pages/AccountAction.jsx';
 import { isNativeApp } from './lib/runtime.js';
 import NativeUpdateCheck from './components/NativeUpdateCheck.jsx';
@@ -45,6 +46,7 @@ export default function App() {
                 <Route index element={<Dashboard />} />
                 <Route path="groups" element={<Groups />} />
                 <Route path="groups/:id" element={<GroupDetail />} />
+                <Route path="groups/:id/analytics" element={<Analytics />} />
                 <Route path="settings" element={<Settings />} />
               </Route>
             </Route>

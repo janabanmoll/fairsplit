@@ -15,6 +15,7 @@ import recurringRoutes from './routes/recurring.js';
 import receiptsRoutes from './routes/receipts.js';
 import settlementsRoutes from './routes/settlements.js';
 import workspaceRoutes from './routes/workspaces.js';
+import analyticsRoutes from './routes/analytics.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -61,6 +62,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api', workspaceRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/groups', groupsRoutes);
+app.use('/api', analyticsRoutes);
 app.use('/api', budgetsRoutes);
 app.use('/api', expensesRoutes);
 app.use('/api', receiptsRoutes);

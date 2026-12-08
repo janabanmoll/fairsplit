@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Bell, CalendarClock, Check, Copy, Download, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserMinus, UserPlus, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, BarChart2, CalendarClock, Check, Copy, Download, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserMinus, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { CATEGORIES, dateLabel, money, today } from '../lib/format.js';
 import { buildGroupCsv } from '../../../shared/groupCsv.js';
@@ -247,6 +247,7 @@ export default function GroupDetail() {
           <span>Started {dateLabel(group.created_at?.slice(0, 10))}</span>
         </div>
         <div className="group-header__actions">
+          <Link to={`/groups/${group.id}/analytics`} className="button button--ghost"><BarChart2 size={17} /> Analytics</Link>
           <button type="button" className="button button--ghost" onClick={() => setAddingMember((value) => !value)}><UserPlus size={17} /> Add member</button>
           <button type="button" className="button button--ghost" onClick={() => { setRecurringDraft(null); setRecurringOpen(true); }}><Repeat size={17} /> Recurring</button>
           <button type="button" className="button button--ghost" onClick={() => setSettlement(suggestions[0] || null)}><Check size={17} /> Settle up</button>
