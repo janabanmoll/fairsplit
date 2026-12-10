@@ -211,7 +211,7 @@
     "/api/auth/register": {
       "post": {
         "tags": ["Auth"],
-        "summary": "Create an account; return a session when email verification is disabled",
+        "summary": "Create an account and sign in immediately",
         "security": [],
         "requestBody": {
           "required": true,
@@ -230,8 +230,7 @@
           }
         },
         "responses": {
-          "201": { "description": "Account created and signed in because email verification is disabled" },
-          "202": { "description": "Verification email accepted" },
+          "201": { "description": "Account created and signed in" },
           "409": { "description": "Email already registered", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
       }
@@ -289,14 +288,6 @@
           "200": { "description": "Signed in", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AuthSession" } } } },
           "401": { "description": "Invalid credentials or totp_required", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
-      }
-    },
-    "/api/auth/verify-email": {
-      "post": {
-        "tags": ["Auth"],
-        "summary": "Consume an email verification token",
-        "security": [],
-        "responses": { "200": { "description": "Verified" }, "400": { "description": "Invalid or expired token" } }
       }
     },
     "/api/auth/forgot-password": {

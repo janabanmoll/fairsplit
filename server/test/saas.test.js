@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { installEmailCapture } from './email.js';
 
 const tempDir = mkdtempSync(path.join(os.tmpdir(), 'fairsplit-saas-'));
 process.env.FAIRSPLIT_DB_PATH = path.join(tempDir, 'test.db');
@@ -34,13 +33,11 @@ async function request(urlPath, { method = 'GET', body, token, workspaceId } = {
 }
 
 test('workspaces include all features without plan or quota gates', async () => {
-  const mail = installEmailCapture();
   const alice = await request('/api/auth/register', {
     method: 'POST',
     body: { name: 'Alice Owner', email: 'alice@saas.dev', password: 'Password123!' },
   });
-  assert.equal(alice.status, 202);
-  await mail.verifyRegisteredAccount(request, 'alice@saas.dev');
+  assert.equal(alice.status, 201);
   const aliceLogin = await request('/api/auth/login', {
     method: 'POST',
     body: { email: 'alice@saas.dev', password: 'Password123!' },
@@ -102,7 +99,7 @@ test('workspaces include all features without plan or quota gates', async () => 
     method: 'POST',
     body: { name: 'Bob Viewer', email: 'bob@saas.dev', password: 'Password123!' },
   });
-  await mail.verifyRegisteredAccount(request, 'bob@saas.dev');
+  assert.equal(bob.status, 201);
   const bobLogin = await request('/api/auth/login', {
     method: 'POST',
     body: { email: 'bob@saas.dev', password: 'Password123!' },

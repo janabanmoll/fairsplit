@@ -7,7 +7,7 @@ export function installEmailCapture() {
   });
 
   function takeTokenEmail(address, purpose) {
-    const phrase = purpose === 'verify_email' ? 'Verify' : 'Reset';
+    const phrase = 'Reset';
     const index = sentEmails.findLastIndex((message) => message.to === address && message.subject.includes(phrase));
     if (index < 0) throw new Error(`${purpose} email for ${address} was not captured`);
     const [message] = sentEmails.splice(index, 1);
@@ -24,11 +24,5 @@ export function installEmailCapture() {
       return messages;
     },
     takeTokenEmail,
-    async verifyRegisteredAccount(request, address) {
-      const token = takeTokenEmail(address, 'verify_email');
-      const response = await request('/api/auth/verify-email', { method: 'POST', body: { token } });
-      if (response.status !== 200) throw new Error(response.body?.error?.message || 'Email verification failed');
-      return token;
-    },
   };
 }

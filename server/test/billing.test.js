@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { installEmailCapture } from './email.js';
 
 const tempDir = mkdtempSync(path.join(os.tmpdir(), 'fairsplit-free-access-'));
 process.env.FAIRSPLIT_DB_PATH = path.join(tempDir, 'test.db');
@@ -33,12 +32,11 @@ test.after(() => {
 });
 
 test('billing endpoints are no longer available', async () => {
-  const mail = installEmailCapture();
-  await request('/api/auth/register', {
+  const registration = await request('/api/auth/register', {
     method: 'POST',
     body: { name: 'Free User', email: 'free@fairsplit.test', password: 'Password123!' },
   });
-  await mail.verifyRegisteredAccount(request, 'free@fairsplit.test');
+  assert.equal(registration.status, 201);
   const login = await request('/api/auth/login', {
     method: 'POST',
     body: { email: 'free@fairsplit.test', password: 'Password123!' },

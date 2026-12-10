@@ -36,9 +36,7 @@ export default function App() {
           <Routes>
             <Route path="/login" element={<PublicOnly><Auth key="login" mode="login" /></PublicOnly>} />
             <Route path="/register" element={<PublicOnly><Auth key="register" mode="register" /></PublicOnly>} />
-            <Route path="/verify-email" element={<AccountAction mode="verify" />} />
             <Route path="/forgot-password" element={<AccountAction mode="forgot" />} />
-            <Route path="/resend-verification" element={<AccountAction mode="resend" />} />
             <Route path="/reset-password" element={<AccountAction mode="reset" />} />
             <Route path="/downloads" element={<Navigate to="/" replace />} />
             <Route element={<ProtectedRoute />}>
