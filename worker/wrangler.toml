@@ -10,11 +10,10 @@ compatibility_flags = ["nodejs_compat"]
 [vars]
 ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:41730,https://localhost,capacitor://localhost"
 APP_URL = "https://fairsplit-e3w.pages.dev"
-# Set these encrypted secrets before deploying email-enabled registration:
+# Set these encrypted secrets before deploying password-reset and email notifications:
 #   npx wrangler secret put RESEND_API_KEY
 #   npx wrangler secret put EMAIL_FROM
 # Set GOOGLE_CLIENT_ID to the OAuth web client ID when enabling Google sign-in.
-AUTO_VERIFY_EMAILS = "false"
 # Set VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT as encrypted secrets
 # with `npx wrangler secret put` before enabling browser push delivery.
 

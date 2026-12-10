@@ -8,7 +8,6 @@ import test from 'node:test';
 const tempDir = mkdtempSync(path.join(os.tmpdir(), 'fairsplit-google-'));
 process.env.FAIRSPLIT_DB_PATH = path.join(tempDir, 'test.db');
 process.env.JWT_SECRET = 'test-secret-that-is-long-enough-for-jwt';
-process.env.AUTO_VERIFY_EMAILS = 'true';
 process.env.GOOGLE_CLIENT_ID = 'fairsplit-test-client-id';
 
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -69,7 +68,7 @@ function useGoogleSigningKeys() {
   };
 }
 
-test('auto-verified registration returns a usable session', async () => {
+test('registration returns a usable session without email verification', async () => {
   useGoogleSigningKeys();
   const response = await request('/api/auth/register', {
     method: 'POST',

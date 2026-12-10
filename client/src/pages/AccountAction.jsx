@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../lib/api.js';
 
 export default function AccountAction({ mode }) {
+  const isForgot = mode === 'forgot';
   const [params] = useSearchParams();
   const token = params.get('token') || '';
   const [email, setEmail] = useState('');
@@ -16,21 +17,15 @@ export default function AccountAction({ mode }) {
     event.preventDefault();
     setError('');
     setMessage('');
-    if (mode === 'reset' && password !== confirm) {
+    if (!isForgot && password !== confirm) {
       setError('Passwords do not match.');
       return;
     }
 
     setBusy(true);
     try {
-      if (mode === 'verify') {
-        await api('/auth/verify-email', { method: 'POST', body: { token } });
-        setMessage('Email verified. You can now sign in.');
-      } else if (mode === 'forgot') {
+      if (isForgot) {
         const result = await api('/auth/forgot-password', { method: 'POST', body: { email } });
-        setMessage(result.message);
-      } else if (mode === 'resend') {
-        const result = await api('/auth/resend-verification', { method: 'POST', body: { email } });
         setMessage(result.message);
       } else {
         await api('/auth/reset-password', { method: 'POST', body: { token, password } });
@@ -43,20 +38,10 @@ export default function AccountAction({ mode }) {
     }
   }
 
-  const title = mode === 'verify'
-    ? 'Verify your email'
-    : mode === 'forgot'
-      ? 'Reset your password'
-      : mode === 'resend'
-        ? 'Resend verification email'
-        : 'Choose a new password';
-  const description = mode === 'verify'
-    ? 'Confirm your email address to activate your account.'
-    : mode === 'forgot'
-      ? 'Enter your email and we’ll send a reset link if an account exists.'
-      : mode === 'resend'
-        ? 'Enter your email and we’ll send a verification link if your account needs one.'
-        : 'Use a new password with at least 8 characters.';
+  const title = isForgot ? 'Reset your password' : 'Choose a new password';
+  const description = isForgot
+    ? 'Enter your email and we’ll send a reset link if an account exists.'
+    : 'Use a new password with at least 8 characters.';
 
   return (
     <div className="auth-page">
@@ -67,13 +52,13 @@ export default function AccountAction({ mode }) {
           <p className="muted">{description}</p>
           {!message && (
             <form onSubmit={submit} className="form">
-              {(mode === 'forgot' || mode === 'resend') && (
+              {isForgot && (
                 <label className="field">
                   <span>Email address</span>
                   <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required autoComplete="email" />
                 </label>
               )}
-              {mode === 'reset' && (
+              {!isForgot && (
                 <>
                   <label className="field">
                     <span>New password</span>
@@ -86,8 +71,8 @@ export default function AccountAction({ mode }) {
                 </>
               )}
               {error && <div className="form-error" role="alert">{error}</div>}
-              <button type="submit" className="button button--primary button--full" disabled={busy || (mode !== 'forgot' && mode !== 'resend' && !token)}>
-                {busy ? 'One moment…' : mode === 'verify' ? 'Verify email' : mode === 'forgot' ? 'Send reset link' : mode === 'resend' ? 'Send verification link' : 'Update password'}
+              <button type="submit" className="button button--primary button--full" disabled={busy || (!isForgot && !token)}>
+                {busy ? 'One moment…' : isForgot ? 'Send reset link' : 'Update password'}
               </button>
             </form>
           )}

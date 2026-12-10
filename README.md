@@ -66,7 +66,7 @@ Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relati
 - **Cursor pagination** — `?limit=` and `?cursor=` on list endpoints, with `has_more` and `next_cursor` while keeping the original array shape for existing clients
 - **Idempotency keys** — `Idempotency-Key` on expense creation, groups and settlements replays the first response instead of duplicating writes; keys are workspace-scoped and stored atomically
 - **Token revocation** — a `token_version` column in the JWT lets `POST /api/auth/revoke-all` invalidate every session instantly
-- **Account recovery** — email verification and password reset use one-use, expiring tokens stored only as SHA-256 hashes
+- **Account recovery** — password reset uses one-use, expiring tokens stored only as SHA-256 hashes
 - **TOTP 2FA** — HMAC-SHA1 authenticator secrets, ±1-step clock drift tolerance and hashed single-use recovery codes
 - **OpenAPI contract** — a checked-in contract validated in CI on every push
 - Automated tests covering balances, splits, budgets, reminders, receipt access, recurring schedules, full API flows, workspaces, recovery, hardening, outbox delivery and 2FA
@@ -102,7 +102,7 @@ npm run dev
 ```
 
 Open **http://localhost:5173** (Vite proxies `/api` to the Express server).
-In local development, account verification and reset links are printed to the API console.
+In local development, password-reset links are printed to the API console.
 
 Local demo login:
 
@@ -154,7 +154,7 @@ demo@fairsplit.app / Demo1234!
 
 The API lives in a separate `worker/` folder, and the same Worker also serves the built React app. The Pages frontend is built with `VITE_API_URL` pointing at the Worker, so it talks to the API cross-origin; the Worker allows `*.pages.dev`, `*.netlify.app`, `*.workers.dev` and localhost origins.
 
-> **Email delivery:** Verification, password-reset and notification emails use Resend. Before deploying the email-enabled Worker, verify a sender domain in Resend and set encrypted Worker secrets `RESEND_API_KEY` and `EMAIL_FROM` (see below). The Worker requires email verification for new accounts; local development can use `DEV_EMAIL_MODE=console`.
+> **Email delivery:** Password-reset and notification emails use Resend. Registration creates an account and signs the user in immediately without sending email. For password-reset and notification emails, verify a sender domain in Resend and set encrypted Worker secrets `RESEND_API_KEY` and `EMAIL_FROM` (see below); local development can use `DEV_EMAIL_MODE=console`.
 
 Google sign-in is optional. Create a Google OAuth **Web application** client ID, add each frontend origin (including localhost during development) to its authorized JavaScript origins, then set the same ID as `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID` in the frontend build environment. The Google button is hidden until the frontend value is configured. Google-verified email addresses can sign in or create accounts; existing 2FA accounts still need their authenticator or recovery code.
 
@@ -201,7 +201,7 @@ npx wrangler secret put RESEND_API_KEY
 npx wrangler secret put EMAIL_FROM
 ```
 
-The Worker keeps `AUTO_VERIFY_EMAILS=false`; users must follow the delivered verification link before signing in. The same Resend configuration sends password-reset emails and queued notification emails.
+The same Resend configuration sends password-reset emails and queued notification emails; it is not required for registration or sign-in.
 
 ### Deploy the Pages frontend
 
@@ -453,7 +453,7 @@ D1's binding API is asynchronous; this codebase's services are synchronous and c
 
 ### What is intentionally not implemented yet
 
-Refresh-token rotation, CSRF tokens (the API uses a bearer header, not cookies), and per-record field-level permissions are not yet implemented. Account verification, password recovery and outbox delivery use Resend in production (`DEV_EMAIL_MODE=console` is local-only). The cron/job endpoint requires a `JOBS_TOKEN`; keep it secret and do not expose it to browsers. Production must use encrypted Worker secrets for JWT, jobs and Resend credentials; no fallback JWT secret is accepted.
+Refresh-token rotation, CSRF tokens (the API uses a bearer header, not cookies), and per-record field-level permissions are not yet implemented. Password recovery and outbox delivery use Resend in production (`DEV_EMAIL_MODE=console` is local-only); account registration does not require email. The cron/job endpoint requires a `JOBS_TOKEN`; keep it secret and do not expose it to browsers. Production must use encrypted Worker secrets for JWT, jobs and Resend credentials; no fallback JWT secret is accepted.
 
 Audit events are written for invitations, role changes, expense/payment creation and reversals. The audit view is available to workspace owners and admins.
 
@@ -662,11 +662,10 @@ A five-minute interview demo that shows the complex parts, not just CRUD:
 | `JWT_SECRET` | generated locally; required | At least 32 characters; use an encrypted secret on Workers |
 | `FAIRSPLIT_DB_PATH` | `./server/data/fairsplit.db` | SQLite file location |
 | `ALLOWED_ORIGINS` | localhost:5173 | Comma-separated CORS origins |
-| `APP_URL` | localhost:5173 | Origin used to build verification and reset links |
+| `APP_URL` | localhost:5173 | Origin used to build password-reset links |
 | `RESEND_API_KEY` | unset | Resend API key; required for production email |
 | `EMAIL_FROM` | unset | Sender address on a verified Resend domain; required for production email |
 | `DEV_EMAIL_MODE` | `console` in local templates | Prints account links locally; never enable in production |
-| `AUTO_VERIFY_EMAILS` | `false` | Demo/self-host only: marks new accounts verified without sending email; keep off in production |
 | `GOOGLE_CLIENT_ID` | unset | Optional Google OAuth web client ID used by the API to verify Google ID tokens |
 | `VITE_GOOGLE_CLIENT_ID` | unset | Optional same Google OAuth client ID, embedded at frontend build time |
 | `VAPID_PUBLIC_KEY` | unset | Web Push application server public key |

@@ -113,6 +113,7 @@ export default function Auth({ mode }) {
   async function submit(event) {
     event.preventDefault();
     setError('');
+    if (!isLogin && name.trim().length < 2) return setError('Name must be at least 2 characters.');
     if (!isLogin && password !== confirm) return setError('Passwords do not match.');
 
     setBusy(true);
@@ -122,13 +123,7 @@ export default function Auth({ mode }) {
       } else if (isLogin) {
         await login(email.trim(), password, needsTotp ? totp.trim() : undefined);
       } else {
-        const result = await register(name.trim(), email.trim(), password);
-        if (result.token && result.user) {
-          await finishAuthentication('Your account is ready');
-          return;
-        }
-        setNotice(result.message || 'Check your email for a verification link.');
-        return;
+        await register(name.trim(), email.trim(), password);
       }
 
       await finishAuthentication(isLogin ? 'Welcome back!' : 'Your account is ready');
@@ -181,13 +176,13 @@ export default function Auth({ mode }) {
             {!googleCredential && !isLogin && (
               <label className="field">
                 <span>Your name</span>
-                <div className="input-icon"><UserRound size={17} /><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Aarav Mehta" autoFocus /></div>
+                <div className="input-icon"><UserRound size={17} /><input value={name} onChange={(event) => setName(event.target.value)} placeholder="Aarav Mehta" autoFocus required minLength={2} maxLength={60} autoComplete="name" /></div>
               </label>
             )}
             {!googleCredential && (
               <label className="field">
                 <span>Email address</span>
-                <div className="input-icon"><Mail size={17} /><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoFocus={isLogin} required /></div>
+                <div className="input-icon"><Mail size={17} /><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoFocus={isLogin} required maxLength={254} autoComplete="email" /></div>
               </label>
             )}
             {!googleCredential && (
@@ -195,7 +190,7 @@ export default function Auth({ mode }) {
                 <span>Password</span>
                 <div className="input-icon">
                   <LockKeyhole size={17} />
-                  <input type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" required minLength={8} />
+                  <input type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" required minLength={8} maxLength={128} autoComplete={isLogin ? 'current-password' : 'new-password'} />
                   <button type="button" className="input-icon__action" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'}>
                     {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                   </button>
@@ -205,7 +200,7 @@ export default function Auth({ mode }) {
             {!googleCredential && !isLogin && (
               <label className="field">
                 <span>Confirm password</span>
-                <div className="input-icon"><LockKeyhole size={17} /><input type={showPassword ? 'text' : 'password'} value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat your password" required /></div>
+                <div className="input-icon"><LockKeyhole size={17} /><input type={showPassword ? 'text' : 'password'} value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="Repeat your password" required minLength={8} maxLength={128} autoComplete="new-password" /></div>
               </label>
             )}
             {((isLogin && needsTotp) || googleCredential) && (
@@ -214,7 +209,7 @@ export default function Auth({ mode }) {
                 <div className="input-icon"><ShieldCheck size={17} /><input value={totp} onChange={(event) => setTotp(event.target.value)} placeholder="123456" autoComplete="one-time-code" inputMode="numeric" maxLength={32} autoFocus /></div>
               </label>
             )}
-            {error && <div className="form-error">{error}</div>}
+            {error && <div className="form-error" role="alert">{error}</div>}
             <button type="submit" className="button button--primary button--full" disabled={busy}>
               {busy ? 'One moment…' : googleCredential ? 'Verify and sign in' : isLogin ? 'Sign in' : 'Create account'} <ArrowRight size={17} />
             </button>

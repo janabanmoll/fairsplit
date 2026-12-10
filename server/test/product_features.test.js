@@ -45,8 +45,7 @@ async function createAccount(name, address) {
     method: 'POST',
     body: { name, email: address, password },
   });
-  assert.equal(registered.status, 202);
-  await mail.verifyRegisteredAccount(request, address);
+  assert.equal(registered.status, 201);
   const login = await request('/api/auth/login', {
     method: 'POST',
     body: { email: address, password },

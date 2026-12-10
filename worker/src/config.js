@@ -22,9 +22,6 @@ export const config = {
   get isProduction() {
     return globalThis.__FAIRSPLIT_ENV__?.NODE_ENV === 'production';
   },
-  get autoVerifyEmails() {
-    return globalThis.__FAIRSPLIT_ENV__?.AUTO_VERIFY_EMAILS === 'true';
-  },
   get googleClientId() {
     return globalThis.__FAIRSPLIT_ENV__?.GOOGLE_CLIENT_ID || '';
   },

@@ -47,8 +47,7 @@ async function register(name, email) {
     method: 'POST',
     body: { name, email, password: 'Password123!' },
   });
-  assert.equal(response.status, 202, response.body?.error?.message);
-  await mail.verifyRegisteredAccount(request, email);
+  assert.equal(response.status, 201, response.body?.error?.message);
   const login = await request('/api/auth/login', {
     method: 'POST',
     body: { email, password: 'Password123!' },

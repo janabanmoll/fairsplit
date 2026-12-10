@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { installEmailCapture } from './email.js';
 import { CURRENCIES, minorUnitsText, money, toMinorUnits } from '../../client/src/lib/format.js';
 
 const tempDir = mkdtempSync(path.join(os.tmpdir(), 'fairsplit-test-'));
@@ -11,7 +10,7 @@ process.env.FAIRSPLIT_DB_PATH = path.join(tempDir, 'test.db');
 process.env.JWT_SECRET = 'test-secret-that-is-long-enough-for-jwt';
 
 const { default: app } = await import('../src/app.js');
-const { closeDb } = await import('../src/db/index.js');
+const { closeDb, getDb } = await import('../src/db/index.js');
 const server = app.listen(0);
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -42,24 +41,30 @@ test('register → group → expense → settle → delete works end to end', as
   assert.equal(minorUnitsText(12345, 'KWD'), '12.345');
   assert.ok(money(123, { currency: 'JPY' }).includes('123'));
 
-  const mail = installEmailCapture();
   assert.equal((await request('/api/health')).body.status, 'ok');
 
   const alice = await request('/api/auth/register', {
     method: 'POST',
     body: { name: 'Alice Test', email: 'alice@test.dev', password: 'Password123!' },
   });
-  assert.equal(alice.status, 202);
+  assert.equal(alice.status, 201);
+  assert.ok(alice.body.token);
+  assert.equal((await request('/api/auth/me', { token: alice.body.token })).status, 200);
+  assert.equal(getDb().prepare('SELECT email_verified_at FROM users WHERE id = ?').get(alice.body.user.id).email_verified_at, null);
   assert.equal((await request('/api/auth/login', {
     method: 'POST',
     body: { email: 'alice@test.dev', password: 'Password123!' },
-  })).status, 403);
-  const verificationToken = mail.takeTokenEmail('alice@test.dev', 'verify_email');
-  const verificationAttempts = await Promise.all([
-    request('/api/auth/verify-email', { method: 'POST', body: { token: verificationToken } }),
-    request('/api/auth/verify-email', { method: 'POST', body: { token: verificationToken } }),
-  ]);
-  assert.deepEqual(verificationAttempts.map((attempt) => attempt.status).sort(), [200, 400]);
+  })).status, 200);
+  assert.equal((await request('/api/auth/verify-email', {
+    method: 'POST',
+    body: { token: 'unused' },
+    token: alice.body.token,
+  })).status, 404);
+  assert.equal((await request('/api/auth/resend-verification', {
+    method: 'POST',
+    body: { email: 'alice@test.dev' },
+    token: alice.body.token,
+  })).status, 404);
   const aliceLogin = await request('/api/auth/login', {
     method: 'POST',
     body: { email: 'alice@test.dev', password: 'Password123!' },
@@ -76,7 +81,7 @@ test('register → group → expense → settle → delete works end to end', as
     method: 'POST',
     body: { name: 'Bob Test', email: 'bob@test.dev', password: 'Password123!' },
   });
-  await mail.verifyRegisteredAccount(request, 'bob@test.dev');
+  assert.equal(bob.status, 201);
   const bobLogin = await request('/api/auth/login', {
     method: 'POST',
     body: { email: 'bob@test.dev', password: 'Password123!' },
@@ -171,7 +176,7 @@ test('register → group → expense → settle → delete works end to end', as
     method: 'POST',
     body: { name: 'Stranger', email: 'stranger@test.dev', password: 'Password123!' },
   });
-  await mail.verifyRegisteredAccount(request, 'stranger@test.dev');
+  assert.equal(stranger.status, 201);
   const strangerLogin = await request('/api/auth/login', {
     method: 'POST',
     body: { email: 'stranger@test.dev', password: 'Password123!' },

@@ -4,7 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { getDb, plain } from '../db/index.js';
 import { signToken, authRequired } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { badRequest, conflict, forbidden, unauthorized, unavailable } from '../utils/errors.js';
+import { badRequest, conflict, unauthorized, unavailable } from '../utils/errors.js';
 import { email, password, str } from '../utils/validate.js';
 import { transaction } from './helpers.js';
 import { config } from '../config.js';
@@ -48,22 +48,19 @@ function issueAccountToken(db, userId, purpose) {
   db.prepare(
     `INSERT INTO account_tokens (token_hash, user_id, purpose, expires_at)
      VALUES (?, ?, ?, datetime('now', ?))`,
-  ).run(tokenHash, userId, purpose, purpose === 'verify_email' ? '+24 hours' : '+1 hour');
+  ).run(tokenHash, userId, purpose, '+1 hour');
   return token;
 }
 
-async function sendAccountLink({ email: to, name, token, purpose }) {
-  const verify = purpose === 'verify_email';
-  const linkPath = verify ? '/verify-email' : '/reset-password';
-  const url = new URL(appUrl(linkPath));
+async function sendPasswordResetLink({ email: to, name, token }) {
+  const url = new URL(appUrl('/reset-password'));
   url.searchParams.set('token', token);
-  const action = verify ? 'Verify email address' : 'Reset password';
   const safeName = escapeHtml(name);
   await sendTransactionalEmail({
     to,
-    subject: verify ? 'Verify your FairSplit email' : 'Reset your FairSplit password',
-    text: `Hi ${name}, use this link to ${action.toLowerCase()}: ${url.toString()}`,
-    html: `<p>Hi ${safeName},</p><p><a href="${escapeHtml(url.toString())}">${action}</a></p><p>If you did not request this, you can ignore this email.</p>`,
+    subject: 'Reset your FairSplit password',
+    text: `Hi ${name}, use this link to reset your password: ${url.toString()}`,
+    html: `<p>Hi ${safeName},</p><p><a href="${escapeHtml(url.toString())}">Reset password</a></p><p>If you did not request this, you can ignore this email.</p>`,
   });
 }
 
@@ -92,29 +89,19 @@ router.post('/register', async (req, res) => {
   const passwordHash = bcrypt.hashSync(secret, 10);
 
   const created = transaction(() => {
-    const result = config.autoVerifyEmails
-      ? db
-          .prepare("INSERT INTO users (name, email, password_hash, email_verified_at) VALUES (?, ?, ?, datetime('now'))")
-          .run(name, mail, passwordHash)
-      : db
-          .prepare('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)')
-          .run(name, mail, passwordHash);
+    const result = db
+      .prepare('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)')
+      .run(name, mail, passwordHash);
     const id = Number(result.lastInsertRowid);
     createPersonalWorkspace(db, { id, name, email: mail });
-    const user = plain(db.prepare('SELECT id, name, email, token_version FROM users WHERE id = ?').get(id));
-    return { user, token: config.autoVerifyEmails ? null : issueAccountToken(db, id, 'verify_email') };
+    return plain(db.prepare('SELECT id, name, email, token_version FROM users WHERE id = ?').get(id));
   });
 
-  if (config.autoVerifyEmails) {
-    return res.status(201).json({
-      message: 'Account created successfully',
-      token: await signToken(created.user),
-      user: publicUser(created.user),
-    });
-  }
-
-  await sendAccountLink({ ...created.user, token: created.token, purpose: 'verify_email' });
-  res.status(202).json({ message: 'Check your email for a verification link' });
+  res.status(201).json({
+    message: 'Account created successfully',
+    token: await signToken(created),
+    user: publicUser(created),
+  });
 });
 
 function getOrCreateGoogleUser(identity) {
@@ -201,8 +188,7 @@ router.post('/login', (req, res) => {
   const row = plain(
     db
       .prepare(
-        `SELECT id, name, email, password_hash, token_version, email_verified_at,
-                totp_enabled_at, totp_secret
+        `SELECT id, name, email, password_hash, token_version, totp_enabled_at, totp_secret
          FROM users WHERE email = ?`,
       )
       .get(mail),
@@ -211,7 +197,6 @@ router.post('/login', (req, res) => {
   if (!row || !bcrypt.compareSync(secret, row.password_hash)) {
     throw badRequest('Incorrect email or password');
   }
-  if (!row.email_verified_at) throw forbidden('Verify your email address before signing in');
 
   if (row.totp_enabled_at) {
     const code = str(req.body?.totp, 'Authenticator code', { max: 32, optional: true });
@@ -228,46 +213,13 @@ router.post('/login', (req, res) => {
   res.json({ token: signToken({ ...user, token_version: row.token_version }), user });
 });
 
-router.post('/verify-email', (req, res) => {
-  const token = str(req.body?.token, 'Verification token', { min: 32, max: 128 });
-  const hash = createHash('sha256').update(token).digest('hex');
-  const db = getDb();
-  const row = plain(db.prepare(
-    `SELECT user_id FROM account_tokens
-     WHERE token_hash = ? AND purpose = 'verify_email'
-       AND consumed_at IS NULL AND expires_at > datetime('now')`,
-  ).get(hash));
-  if (!row) throw badRequest('This verification link is invalid or expired');
-  transaction(() => {
-    const consumed = db.prepare(
-      `UPDATE account_tokens SET consumed_at = datetime(?)
-       WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > datetime('now')`,
-    ).run('now', hash);
-    if (!consumed.changes) throw badRequest('This verification link is invalid or expired');
-    db.prepare('UPDATE users SET email_verified_at = COALESCE(email_verified_at, datetime(?)) WHERE id = ?')
-      .run('now', row.user_id);
-  });
-  res.json({ success: true });
-});
-
-router.post('/resend-verification', async (req, res) => {
-  const mail = email(req.body?.email);
-  const db = getDb();
-  const row = plain(db.prepare('SELECT id, name, email, email_verified_at FROM users WHERE email = ?').get(mail));
-  if (row && !row.email_verified_at) {
-    const token = transaction(() => issueAccountToken(db, row.id, 'verify_email'));
-    await sendAccountLink({ ...row, token, purpose: 'verify_email' });
-  }
-  res.status(202).json({ message: 'If the account needs verification, an email will be sent' });
-});
-
 router.post('/forgot-password', async (req, res) => {
   const mail = email(req.body?.email);
   const db = getDb();
   const row = plain(db.prepare('SELECT id, name, email FROM users WHERE email = ?').get(mail));
   if (row) {
     const token = transaction(() => issueAccountToken(db, row.id, 'reset_password'));
-    await sendAccountLink({ ...row, token, purpose: 'reset_password' });
+    await sendPasswordResetLink({ ...row, token });
   }
   res.status(202).json({ message: 'If an account exists, a password reset email will be sent' });
 });

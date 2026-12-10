@@ -31,7 +31,6 @@ export const config = {
     .map((origin) => origin.trim())
     .filter(Boolean),
   isProduction: process.env.NODE_ENV === 'production' || existsSync(path.join(root, 'client', 'dist', 'index.html')),
-  autoVerifyEmails: process.env.AUTO_VERIFY_EMAILS === 'true',
   googleClientId: process.env.GOOGLE_CLIENT_ID || '',
   vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
   vapidPrivateKey: process.env.VAPID_PRIVATE_KEY || '',
