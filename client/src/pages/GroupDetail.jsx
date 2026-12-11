@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Bell, BarChart2, CalendarClock, Check, Copy, Download, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserMinus, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
@@ -16,6 +16,7 @@ import GroupBudgets from '../components/GroupBudgets.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { createUpiPaymentUri } from '../../../shared/upi.js';
+import useAutoRefresh from '../hooks/useAutoRefresh.js';
 
 export default function GroupDetail() {
   const { id } = useParams();
@@ -43,29 +44,44 @@ export default function GroupDetail() {
   const [removingMemberId, setRemovingMemberId] = useState(null);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const hasLoadedRef = useRef(false);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    Promise.all([api(`/groups/${id}`), api(`/groups/${id}/ledger`), api(`/groups/${id}/recurring`), api(`/groups/${id}/budgets?month=${today().slice(0, 7)}`)])
-      .then(([groupData, ledgerData, recurringData, budgetData]) => {
-        setData(groupData);
-        setLedger(ledgerData.ledger);
-        setRecurring(recurringData.recurring || []);
-        setBudgets(budgetData.budgets || []);
-        setBudgetMonth(budgetData.month);
-      })
-      .catch((requestError) => setError(requestError.message))
-      .finally(() => setLoading(false));
+  const load = useCallback(async () => {
+    if (!hasLoadedRef.current) setLoading(true);
+    try {
+      const [groupData, ledgerData, recurringData, budgetData] = await Promise.all([
+        api(`/groups/${id}`),
+        api(`/groups/${id}/ledger`),
+        api(`/groups/${id}/recurring`),
+        api(`/groups/${id}/budgets?month=${today().slice(0, 7)}`),
+      ]);
+      hasLoadedRef.current = true;
+      setData(groupData);
+      setLedger(ledgerData.ledger);
+      setRecurring(recurringData.recurring || []);
+      setBudgets(budgetData.budgets || []);
+      setBudgetMonth(budgetData.month);
+      setError('');
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
   }, [id]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    hasLoadedRef.current = false;
+    setData(null);
+    load();
+  }, [load]);
+  useAutoRefresh(load);
   useEffect(() => {
     window.addEventListener('fairsplit:offline-replayed', load);
     return () => window.removeEventListener('fairsplit:offline-replayed', load);
   }, [load]);
 
   if (loading && !data) return <div className="loading-grid"><div className="skeleton skeleton--hero" /><div className="skeleton skeleton--card" /><div className="skeleton skeleton--card" /></div>;
-  if (error || !data) return <div className="empty-state"><h3>Group unavailable</h3><p>{error || 'This group could not be found.'}</p><Link className="button button--primary" to="/groups">Back to groups</Link></div>;
+  if (!data) return <div className="empty-state"><h3>Group unavailable</h3><p>{error || 'This group could not be found.'}</p><Link className="button button--primary" to="/groups">Back to groups</Link></div>;
 
   const { group, members, expenses, balances_list: balances, suggestions, settlements, stats } = data;
   const myBalance = balances.find((member) => member.id === group.my_member_id)?.balance || 0;
@@ -232,6 +248,7 @@ export default function GroupDetail() {
 
   return (
     <div className="page-stack">
+      {error && <div className="offline-banner" role="status">Could not sync the latest updates: {error}</div>}
       <Link to="/groups" className="back-link"><ArrowLeft size={16} /> All groups</Link>
 
       <section className="group-header">

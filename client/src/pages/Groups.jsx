@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Plus, Ticket, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
@@ -7,6 +7,7 @@ import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useToast } from '../context/ToastContext.jsx';
 import Modal from '../components/Modal.jsx';
 import { AvatarStack } from '../components/Avatar.jsx';
+import useAutoRefresh from '../hooks/useAutoRefresh.js';
 
 function groupIcon(name = '') {
   const text = name.toLowerCase();
@@ -33,13 +34,26 @@ export default function Groups() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
+  const hasLoadedRef = useRef(false);
+
+  const load = useCallback(async () => {
+    if (!hasLoadedRef.current) setLoading(true);
+    try {
+      const data = await api('/groups');
+      hasLoadedRef.current = true;
+      setGroups(data.groups);
+      setError('');
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    api('/groups')
-      .then((data) => setGroups(data.groups))
-      .catch((requestError) => setError(requestError.message))
-      .finally(() => setLoading(false));
-  }, []);
+    load();
+  }, [load]);
+  useAutoRefresh(load);
 
   useEffect(() => {
     if (searchParams.get('new') === '1') setCreating(true);

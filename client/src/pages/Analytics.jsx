@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, BarChart2, TrendingUp, PieChart, DollarSign, Users, RefreshCw } from 'lucide-react';
 import { api } from '../lib/api.js';
@@ -10,6 +10,7 @@ import {
   DonutChartWidget,
   StackedBarChartWidget,
 } from '../components/Chart.jsx';
+import useAutoRefresh from '../hooks/useAutoRefresh.js';
 
 const PERIODS = [
   { value: 'week', label: 'Last 7 days' },
@@ -35,31 +36,36 @@ export default function Analytics() {
   const [groupBy, setGroupBy] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const hasLoadedRef = useRef(false);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
+    if (!hasLoadedRef.current) setLoading(true);
     try {
       const params = new URLSearchParams({ period });
       if (groupBy) params.set('group_by', groupBy);
       if (startDate) params.set('start_date', startDate);
       if (endDate) params.set('end_date', endDate);
       const result = await api(`/groups/${id}/analytics?${params.toString()}`);
+      hasLoadedRef.current = true;
       setData(result.analytics);
+      setError('');
     } catch (err) {
       setError(err.message);
-      toast(err.message, 'error');
+      if (!hasLoadedRef.current) toast(err.message, 'error');
     } finally {
       setLoading(false);
     }
   }, [id, period, groupBy, startDate, endDate, toast]);
 
   useEffect(() => {
+    hasLoadedRef.current = false;
+    setData(null);
     load();
   }, [load]);
+  useAutoRefresh(load);
 
   if (loading && !data) return <div className="loading-grid"><div className="skeleton skeleton--hero" /><div className="skeleton skeleton--card" /><div className="skeleton skeleton--card" /></div>;
-  if (error || !data) return <div className="empty-state"><h3>Analytics unavailable</h3><p>{error || 'Could not load analytics for this group.'}</p><Link className="button button--primary" to="/groups">Back to groups</Link></div>;
+  if (!data) return <div className="empty-state"><h3>Analytics unavailable</h3><p>{error || 'Could not load analytics for this group.'}</p><Link className="button button--primary" to="/groups">Back to groups</Link></div>;
 
   const { summary, byCategory, byMember, byTime, balanceTrend, memberComparison, topExpenses, currency, period: periodInfo, my_member_id: myMemberId } = data;
   const myComparison = memberComparison.find((member) => member.member_id === myMemberId);
@@ -105,6 +111,7 @@ export default function Analytics() {
 
   return (
     <div className="page-stack">
+      {error && <div className="offline-banner" role="status">Could not sync the latest updates: {error}</div>}
       <Link to="/groups" className="back-link"><ArrowLeft size={16} /> All groups</Link>
 
       <header className="page-header">
