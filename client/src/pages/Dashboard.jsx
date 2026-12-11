@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, CircleDollarSign, Receipt, UsersRound, Wallet } from 'lucide-react';
 import { api } from '../lib/api.js';
@@ -8,6 +8,7 @@ import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import StatCard from '../components/StatCard.jsx';
 import CategoryBars from '../components/CategoryBars.jsx';
 import ExpenseRow from '../components/ExpenseRow.jsx';
+import useAutoRefresh from '../hooks/useAutoRefresh.js';
 
 function CurrencyValues({ values, field }) {
   if (!values.length) return <span>{money(0, { currency: 'INR' })}</span>;
@@ -29,20 +30,31 @@ export default function Dashboard() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const hasLoadedRef = useRef(false);
 
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    setError('');
-    api('/dashboard')
-      .then((result) => active && setData(result))
-      .catch((requestError) => active && setError(requestError.message))
-      .finally(() => active && setLoading(false));
-    return () => { active = false; };
+  const load = useCallback(async () => {
+    if (!hasLoadedRef.current) setLoading(true);
+    try {
+      const result = await api('/dashboard');
+      hasLoadedRef.current = true;
+      setData(result);
+      setError('');
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
   }, [workspace?.id]);
 
+  useEffect(() => {
+    hasLoadedRef.current = false;
+    setData(null);
+    load();
+  }, [load]);
+  useAutoRefresh(load);
+
   if (loading) return <div className="loading-grid"><div className="skeleton skeleton--hero" /><div className="skeleton skeleton--stat" /><div className="skeleton skeleton--stat" /><div className="skeleton skeleton--stat" /><div className="skeleton skeleton--stat" /></div>;
-  if (error) return <div className="empty-state"><h3>Couldn't load your overview</h3><p>{error}</p><button className="button button--primary" onClick={() => window.location.reload()}>Try again</button></div>;
+  if (!data) return <div className="empty-state"><h3>Couldn't load your overview</h3><p>{error}</p><button className="button button--primary" onClick={load}>Try again</button></div>;
 
   const { summary, categories_by_currency, recent_expenses, balances } = data;
   const currencyTotals = summary.by_currency || [];
@@ -50,6 +62,7 @@ export default function Dashboard() {
 
   return (
     <div className="page-stack">
+      {error && <div className="offline-banner" role="status">Could not sync the latest updates: {error}</div>}
       <section className="hero">
         <div className="hero__copy">
           <span className="eyebrow">Your money, in focus</span>
