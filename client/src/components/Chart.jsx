@@ -64,8 +64,12 @@ export function LineChart({
   yAxis = true,
   grid = true,
   onHover,
+  yTickFormat,
 }) {
-  const { points, xScale, yScale, bounds } = computeLineData(data, xKey, yKeys, padding, width, height, yMin, yMax);
+  const yValues = data.flatMap((d) => yKeys.map((key) => d[key])).filter((value) => value != null);
+  const domainMin = yMin ?? Math.min(...yValues, 0);
+  const domainMax = yMax ?? Math.max(...yValues, domainMin);
+  const { points, xScale, yScale, bounds } = computeLineData(data, xKey, yKeys, padding, width, height, domainMin, domainMax);
   const allPoints = points.flatMap((p) => p.points);
 
   const pathData = points.map((series) =>
@@ -83,7 +87,7 @@ export function LineChart({
   return (
     <g className="line-chart">
       {grid && <GridLines xScale={xScale} yScale={yScale} bounds={bounds} />}
-      {yAxis && <YAxis yScale={yScale} bounds={bounds} />}
+      {yAxis && <YAxis bounds={bounds} min={domainMin} max={domainMax} format={yTickFormat} />}
       {xAxis && <XAxis xScale={xScale} bounds={bounds} />}
       {areaPaths?.map((d, i) => {
         const color = colors?.[i] || `hsl(${i * 60}, 70%, 50%)`;
@@ -134,13 +138,17 @@ export function BarChart({
   yAxis = true,
   grid = true,
   onHover,
+  yTickFormat,
 }) {
-  const { bars, xScale, yScale, bounds } = computeBarData(data, xKey, yKeys, padding, width, height, grouped, yMin, yMax);
+  const yValues = data.flatMap((d) => yKeys.map((key) => d[key])).filter((value) => value != null);
+  const domainMin = yMin ?? Math.min(...yValues, 0);
+  const domainMax = yMax ?? Math.max(...yValues, domainMin);
+  const { bars, xScale, yScale, bounds } = computeBarData(data, xKey, yKeys, padding, width, height, grouped, domainMin, domainMax);
 
   return (
     <g className="bar-chart">
       {grid && <GridLines xScale={xScale} yScale={yScale} bounds={bounds} />}
-      {yAxis && <YAxis yScale={yScale} bounds={bounds} />}
+      {yAxis && <YAxis bounds={bounds} min={domainMin} max={domainMax} format={yTickFormat} />}
       {xAxis && <XAxis xScale={xScale} bounds={bounds} />}
       {bars.map((bar, idx) => (
         <rect
@@ -173,6 +181,7 @@ export function DonutChart({
   padAngle = 0.02,
   startAngle = -Math.PI / 2,
   onHover,
+  showTotal = true,
 }) {
   const { arcs, total } = computeDonutData(data, labelKey, valueKey, colors, innerRadius, outerRadius, padAngle, startAngle);
   const cx = width / 2;
@@ -191,7 +200,7 @@ export function DonutChart({
           onMouseLeave={() => onHover?.(null)}
         />
       ))}
-      {total > 0 && (
+      {showTotal && total > 0 && (
         <text x="0" y="4" textAnchor="middle" dominantBaseline="middle" className="donut-total" fontSize="8" fontWeight="600">
           {total.toLocaleString()}
         </text>
@@ -215,13 +224,22 @@ export function StackedBarChart({
   yAxis = true,
   grid = true,
   onHover,
+  yTickFormat,
 }) {
   const { stacks, xScale, yScale, bounds } = computeStackedData(data, xKey, series, padding, width, height, yMin, yMax);
+  const positiveMax = Math.max(
+    ...data.map((row) => series.reduce((sum, item) => sum + Math.max(0, row[item.key] || 0), 0)),
+    0,
+  );
+  const negativeMin = Math.min(
+    ...data.map((row) => series.reduce((sum, item) => sum + Math.min(0, row[item.key] || 0), 0)),
+    0,
+  );
 
   return (
     <g className="stacked-bar-chart">
       {grid && <GridLines xScale={xScale} yScale={yScale} bounds={bounds} />}
-      {yAxis && <YAxis yScale={yScale} bounds={bounds} />}
+      {yAxis && <YAxis bounds={bounds} min={yMin ?? negativeMin} max={yMax ?? positiveMax} format={yTickFormat} />}
       {xAxis && <XAxis xScale={xScale} bounds={bounds} />}
       {stacks.map((stack, stackIdx) =>
         stack.segments.map((seg, segIdx) => (
@@ -436,17 +454,23 @@ function GridLines({ xScale, yScale, bounds }) {
   );
 }
 
-function YAxis({ yScale, bounds }) {
+function YAxis({ bounds, min, max, format }) {
   const ticks = [0, 0.25, 0.5, 0.75, 1];
   return (
     <g className="y-axis" fontSize="5" fill="currentColor" opacity="0.7" textAnchor="end">
       {ticks.map((t) => {
         const y = bounds.top + t * (bounds.bottom - bounds.top);
-        const val = t; // placeholder - actual value would need scale inversion
-        return <text key={t} x={bounds.left - 2} y={y + 1.5}>{val}</text>;
+        const value = max - t * (max - min);
+        const label = format ? format(value) : Number(value.toPrecision(3)).toLocaleString();
+        return <text key={t} x={bounds.left - 2} y={y + 1.5}>{label}</text>;
       })}
     </g>
   );
+}
+
+function visibleLabelIndices(length, maxLabels = 6) {
+  if (length <= maxLabels) return Array.from({ length }, (_, index) => index);
+  return Array.from({ length: maxLabels }, (_, index) => Math.round(index * (length - 1) / (maxLabels - 1)));
 }
 
 function XAxis({ xScale, bounds }) {
@@ -511,6 +535,7 @@ export function LineChartWidget({
   showPoints = true,
   interpolate = 'smooth',
   formatY,
+  legendLabels,
   onHover,
   className = '',
 }) {
@@ -534,6 +559,7 @@ export function LineChartWidget({
           interpolate={interpolate}
           yMin={yMin < 0 ? yMin * 1.1 : 0}
           yMax={yMax * 1.1}
+          yTickFormat={formatY}
           onHover={(d, x, y) => setHover(d ? { data: d, x, y } : null)}
         />
         {hover && (
@@ -554,14 +580,14 @@ export function LineChartWidget({
       </ChartContainer>
       {labels && (
         <div className="chart-x-labels" style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 11, color: 'var(--muted)', overflowX: 'auto' }}>
-          {data.map((d, i) => (
-            <span key={i} style={{ flex: 1, textAlign: 'center', minWidth: 40 }}>{labels(d[xKey], i)}</span>
+          {visibleLabelIndices(data.length).map((i) => (
+            <span key={i} style={{ flex: 1, textAlign: 'center', minWidth: 0 }}>{labels(data[i][xKey], i)}</span>
           ))}
         </div>
       )}
       <Legend
         items={yKeys.map((key, i) => ({
-          label: key,
+          label: legendLabels?.[i] || key,
           color: colors?.[i] || `hsl(${i * 60}, 70%, 50%)`,
         }))}
       />
@@ -578,6 +604,7 @@ export function BarChartWidget({
   height = 280,
   grouped = true,
   formatY,
+  legendLabels,
   onHover,
   className = '',
 }) {
@@ -594,6 +621,7 @@ export function BarChartWidget({
           width={100}
           height={100}
           grouped={grouped}
+          yTickFormat={formatY}
           onHover={(d, x, y) => setHover(d ? { data: d, x, y } : null)}
         />
         {hover && (
@@ -614,14 +642,14 @@ export function BarChartWidget({
       </ChartContainer>
       {labels && (
         <div className="chart-x-labels" style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 11, color: 'var(--muted)', overflowX: 'auto' }}>
-          {data.map((d, i) => (
-            <span key={i} style={{ flex: 1, textAlign: 'center', minWidth: 40 }}>{labels(d[xKey], i)}</span>
+          {visibleLabelIndices(data.length).map((i) => (
+            <span key={i} style={{ flex: 1, textAlign: 'center', minWidth: 0 }}>{labels(data[i][xKey], i)}</span>
           ))}
         </div>
       )}
       <Legend
         items={yKeys.map((key, i) => ({
-          label: key,
+          label: legendLabels?.[i] || key,
           color: colors?.[i] || `hsl(${i * 60}, 70%, 50%)`,
         }))}
       />
@@ -652,6 +680,7 @@ export function DonutChartWidget({
           colors={colors}
           width={100}
           height={100}
+          showTotal={!centerContent}
           onHover={(d, x, y) => setHover(d ? { data: d, x, y } : null)}
         />
         {centerContent && (
@@ -711,6 +740,7 @@ export function StackedBarChartWidget({
           colors={colors}
           width={100}
           height={100}
+          yTickFormat={formatY}
           onHover={(d, x, y) => setHover(d ? { data: d, x, y } : null)}
         />
         {hover && (
@@ -731,8 +761,8 @@ export function StackedBarChartWidget({
       </ChartContainer>
       {labels && (
         <div className="chart-x-labels" style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 11, color: 'var(--muted)', overflowX: 'auto' }}>
-          {data.map((d, i) => (
-            <span key={i} style={{ flex: 1, textAlign: 'center', minWidth: 40 }}>{labels(d[xKey], i)}</span>
+          {visibleLabelIndices(data.length).map((i) => (
+            <span key={i} style={{ flex: 1, textAlign: 'center', minWidth: 0 }}>{labels(data[i][xKey], i)}</span>
           ))}
         </div>
       )}

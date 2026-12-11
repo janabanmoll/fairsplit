@@ -178,6 +178,7 @@ export default function Analytics() {
               yKeys={['amount']}
               labels={(p) => timeSeriesData.find((d) => d.period === p)?.label || p}
               formatY={(v) => money(v, { currency, compact: true })}
+              legendLabels={['Spent']}
               height={280}
               showArea
               showPoints
@@ -199,6 +200,7 @@ export default function Analytics() {
               yKeys={['count']}
               labels={(p) => timeSeriesData.find((d) => d.period === p)?.label || p}
               formatY={(v) => v.toLocaleString()}
+              legendLabels={['Expenses']}
               height={280}
             />
           ) : (
@@ -237,6 +239,7 @@ export default function Analytics() {
               xKey="name"
               yKeys={['paid']}
               formatY={(v) => money(v, { currency })}
+              legendLabels={['Amount paid']}
               height={320}
               grouped={false}
             />
