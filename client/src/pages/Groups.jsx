@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Plus, Ticket, UsersRound } from 'lucide-react';
+import { ArrowRight, CalendarDays, House, PartyPopper, Plus, Sparkles, Ticket, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { CURRENCIES, money } from '../lib/format.js';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
@@ -17,6 +17,45 @@ function groupIcon(name = '') {
   return '💸';
 }
 
+const GROUP_TEMPLATES = [
+  {
+    id: 'trip',
+    name: 'Trip with friends',
+    description: 'Travel, stays, meals and shared activities.',
+    currency: 'INR',
+    label: 'Trip',
+    detail: 'Travel and shared plans',
+    Icon: CalendarDays,
+  },
+  {
+    id: 'household',
+    name: 'Shared household',
+    description: 'Rent, groceries, bills and home essentials.',
+    currency: 'INR',
+    label: 'Flat / household',
+    detail: 'Bills and everyday costs',
+    Icon: House,
+  },
+  {
+    id: 'event',
+    name: 'Group event',
+    description: 'Food, venue and other event costs.',
+    currency: 'INR',
+    label: 'Event',
+    detail: 'A party or special occasion',
+    Icon: PartyPopper,
+  },
+  {
+    id: 'blank',
+    name: '',
+    description: '',
+    currency: 'INR',
+    label: 'Start from scratch',
+    detail: 'Choose your own details',
+    Icon: Sparkles,
+  },
+];
+
 export default function Groups() {
   const toast = useToast();
   const navigate = useNavigate();
@@ -31,6 +70,7 @@ export default function Groups() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [currency, setCurrency] = useState('INR');
+  const [selectedTemplate, setSelectedTemplate] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
@@ -56,11 +96,33 @@ export default function Groups() {
   useAutoRefresh(load);
 
   useEffect(() => {
-    if (searchParams.get('new') === '1') setCreating(true);
+    if (searchParams.get('new') === '1') {
+      setSelectedTemplate('blank');
+      setCreating(true);
+    }
   }, [searchParams]);
+
+  function openCreate(templateId = 'blank') {
+    const template = GROUP_TEMPLATES.find((item) => item.id === templateId) || GROUP_TEMPLATES[3];
+    setSelectedTemplate(template.id);
+    setName(template.name);
+    setDescription(template.description);
+    setCurrency(template.currency);
+    setFormError('');
+    setCreating(true);
+  }
+
+  function chooseTemplate(template) {
+    setSelectedTemplate(template.id);
+    setName(template.name);
+    setDescription(template.description);
+    setCurrency(template.currency);
+    setFormError('');
+  }
 
   function closeCreate() {
     setCreating(false);
+    setSelectedTemplate('');
     if (searchParams.has('new')) setSearchParams({}, { replace: true });
   }
 
@@ -107,7 +169,7 @@ export default function Groups() {
         <div><h2>Your groups</h2><p>Every trip, household or project that shares costs.</p></div>
         <div className="section-head__actions">
           <button type="button" className="button button--ghost" onClick={() => { setFormError(''); setJoining(true); }}><Ticket size={17} /> Join with code</button>
-          <button type="button" className="button button--primary" onClick={() => { setFormError(''); setCreating(true); }}><Plus size={17} /> New group</button>
+          <button type="button" className="button button--primary" onClick={() => openCreate()}><Plus size={17} /> New group</button>
         </div>
       </div>
 
@@ -118,7 +180,7 @@ export default function Groups() {
           <span className="empty-state__icon">🧳</span>
           <h3>No groups yet</h3>
           <p>Create a group for a trip, a flat, or anything you share with friends.</p>
-          <button type="button" className="button button--primary" onClick={() => setCreating(true)}><Plus size={17} /> Create your first group</button>
+          <button type="button" className="button button--primary" onClick={() => openCreate()}><Plus size={17} /> Create your first group</button>
         </div>
       )}
 
@@ -145,9 +207,23 @@ export default function Groups() {
       </div>
 
       {creating && (
-        <Modal title="Create a group" subtitle="Give it a name, then invite your people with the code." onClose={closeCreate} width={480}>
+        <Modal title="Create a group" subtitle="Start with a template or make your own." onClose={closeCreate} width={620}>
           <form className="form" onSubmit={createGroup}>
-            <label className="field"><span>Group name</span><input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="Goa Trip 2026" maxLength={80} /></label>
+            <div className="group-template-grid" role="group" aria-label="Group templates">
+              {GROUP_TEMPLATES.map(({ Icon, ...template }) => (
+                <button
+                  type="button"
+                  key={template.id}
+                  className={`group-template${selectedTemplate === template.id ? ' group-template--selected' : ''}`}
+                  aria-pressed={selectedTemplate === template.id}
+                  onClick={() => chooseTemplate(template)}
+                >
+                  <Icon size={19} aria-hidden="true" />
+                  <span><strong>{template.label}</strong><small>{template.detail}</small></span>
+                </button>
+              ))}
+            </div>
+            <label className="field"><span>Group name</span><input autoFocus required value={name} onChange={(event) => setName(event.target.value)} placeholder="Goa Trip 2026" maxLength={80} /></label>
             <label className="field"><span>Description <em>(optional)</em></span><input value={description} onChange={(event) => setDescription(event.target.value)} placeholder="A week of sun, sand and seafood" maxLength={240} /></label>
             <label className="field">
               <span>Group currency <em>(used for all group amounts)</em></span>
