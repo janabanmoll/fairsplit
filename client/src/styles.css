@@ -607,6 +607,8 @@ strong { font-weight: 650; }
   .split-builder__head { flex-direction: column; align-items: stretch; }
   .segmented { justify-content: stretch; }
   .segmented button { flex: 1; }
+  .expense-row { flex-wrap: wrap; column-gap: 8px; row-gap: 8px; }
+  .expense-row__main { flex: 1 1 calc(100% - 48px); }
   .expense-row .chip { display: none; }
   .toast-stack { left: 16px; right: 16px; bottom: 16px; }
   .toast { min-width: 0; }
