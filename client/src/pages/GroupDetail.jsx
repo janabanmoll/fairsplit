@@ -12,6 +12,7 @@ import ExpenseModal from '../components/ExpenseModal.jsx';
 import RecurringModal from '../components/RecurringModal.jsx';
 import ReceiptModal from '../components/ReceiptModal.jsx';
 import ExpenseCommentsModal from '../components/ExpenseCommentsModal.jsx';
+import ExpenseHistoryModal from '../components/ExpenseHistoryModal.jsx';
 import SettleModal from '../components/SettleModal.jsx';
 import GroupBudgets from '../components/GroupBudgets.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
@@ -38,6 +39,7 @@ export default function GroupDetail() {
   const [recurringDraft, setRecurringDraft] = useState(null);
   const [receiptExpense, setReceiptExpense] = useState(null);
   const [commentsExpense, setCommentsExpense] = useState(null);
+  const [historyExpense, setHistoryExpense] = useState(null);
   const [settlement, setSettlement] = useState(undefined);
   const [addingMember, setAddingMember] = useState(false);
   const [memberName, setMemberName] = useState('');
@@ -311,7 +313,7 @@ export default function GroupDetail() {
           </div>
           {filteredExpenses.length ? (
             <div className="expense-list">
-              {filteredExpenses.map((expense) => <ExpenseRow key={expense.id} expense={expense} currency={group.currency} onEdit={setEditingExpense} onDuplicate={setDuplicatingExpense} onDelete={deleteExpense} onReceipt={setReceiptExpense} onComments={setCommentsExpense} />)}
+              {filteredExpenses.map((expense) => <ExpenseRow key={expense.id} expense={expense} currency={group.currency} onEdit={setEditingExpense} onDuplicate={setDuplicatingExpense} onDelete={deleteExpense} onReceipt={setReceiptExpense} onComments={setCommentsExpense} onHistory={setHistoryExpense} />)}
             </div>
           ) : (
             <div className="empty-state empty-state--small">
@@ -496,7 +498,8 @@ export default function GroupDetail() {
       {duplicatingExpense && <ExpenseModal group={{ ...group, members }} expense={duplicatingExpense} duplicate onClose={() => setDuplicatingExpense(null)} onCreated={load} />}
       {recurringOpen && <RecurringModal key={recurringDraft ? `${recurringDraft.title}-${recurringDraft.start_date}` : 'new'} group={{ ...group, members }} initialValues={recurringDraft} onClose={() => setRecurringOpen(false)} onCreated={load} />}
       {receiptExpense && <ReceiptModal expense={receiptExpense} group={group} onClose={() => setReceiptExpense(null)} onUpdated={load} />}
-      {commentsExpense && <ExpenseCommentsModal expense={commentsExpense} onClose={() => setCommentsExpense(null)} />}
+      {commentsExpense && <ExpenseCommentsModal expense={commentsExpense} members={members} onClose={() => setCommentsExpense(null)} />}
+      {historyExpense && <ExpenseHistoryModal expense={{ ...historyExpense, currency: group.currency }} onClose={() => setHistoryExpense(null)} />}
       {settlement !== undefined && <SettleModal group={{ ...group, members }} suggestion={settlement} onClose={() => setSettlement(undefined)} onCreated={load} />}
     </div>
   );
