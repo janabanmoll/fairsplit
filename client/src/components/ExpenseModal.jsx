@@ -26,9 +26,9 @@ function createItem(members) {
   };
 }
 
-export default function ExpenseModal({ group, expense, onClose, onCreated }) {
+export default function ExpenseModal({ group, expense, duplicate = false, onClose, onCreated }) {
   const toast = useToast();
-  const editing = Boolean(expense);
+  const editing = Boolean(expense) && !duplicate;
   const currency = group.currency || 'INR';
   const initialSplitMode = expense && expense.splits?.length
     ? (expense.splits.every((split) => split.amount === expense.splits[0]?.amount) ? 'equal' : 'amounts')
@@ -36,7 +36,7 @@ export default function ExpenseModal({ group, expense, onClose, onCreated }) {
   const [title, setTitle] = useState(expense?.title || '');
   const [amount, setAmount] = useState(expense && !expense.items?.length ? minorUnitsText(expense.amount, currency) : '');
   const [category, setCategory] = useState(expense?.category || 'food');
-  const [expenseDate, setExpenseDate] = useState(expense?.expense_date || today());
+  const [expenseDate, setExpenseDate] = useState(duplicate ? today() : expense?.expense_date || today());
   const [payerId, setPayerId] = useState(expense?.payer_id || group.my_member_id || group.members[0]?.id);
   const [note, setNote] = useState(expense?.note || '');
   const [mode, setMode] = useState(expense?.items?.length ? 'items' : initialSplitMode);
@@ -203,7 +203,12 @@ export default function ExpenseModal({ group, expense, onClose, onCreated }) {
   }
 
   return (
-    <Modal title={editing ? 'Edit expense' : 'Add an expense'} subtitle="Who paid, and how should it be split?" onClose={onClose} width={620}>
+    <Modal
+      title={duplicate ? 'Duplicate expense' : editing ? 'Edit expense' : 'Add an expense'}
+      subtitle={duplicate ? 'Review the copied details, make any changes, then add it as a new expense.' : 'Who paid, and how should it be split?'}
+      onClose={onClose}
+      width={620}
+    >
       <form onSubmit={submit} className="form">
         <div className="form-grid form-grid--2">
           <label className="field field--wide">
