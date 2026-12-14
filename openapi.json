@@ -98,13 +98,37 @@
       },
       "ExpenseComment": {
         "type": "object",
-        "required": ["id", "expense_id", "author_name", "body", "created_at"],
+        "required": ["id", "expense_id", "author_name", "body", "mentions", "created_at"],
         "properties": {
           "id": { "type": "integer" },
           "expense_id": { "type": "integer" },
           "user_id": { "type": ["integer", "null"] },
           "author_name": { "type": "string" },
           "body": { "type": "string", "maxLength": 1000 },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["user_id", "name"],
+              "properties": {
+                "user_id": { "type": ["integer", "null"] },
+                "name": { "type": "string" }
+              }
+            }
+          },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ExpenseEditHistoryEntry": {
+        "type": "object",
+        "required": ["id", "expense_id", "editor_name", "before", "after", "created_at"],
+        "properties": {
+          "id": { "type": "integer" },
+          "expense_id": { "type": "integer" },
+          "edited_by": { "type": ["integer", "null"] },
+          "editor_name": { "type": "string" },
+          "before": { "type": "object", "additionalProperties": true },
+          "after": { "type": "object", "additionalProperties": true },
           "created_at": { "type": "string", "format": "date-time" }
         }
       },
@@ -652,12 +676,24 @@
         "parameters": [{ "name": "expenseId", "in": "path", "required": true, "schema": { "type": "integer" } }],
         "requestBody": {
           "required": true,
-          "content": { "application/json": { "schema": { "type": "object", "required": ["body"], "properties": { "body": { "type": "string", "minLength": 1, "maxLength": 1000 } } } } }
+          "content": { "application/json": { "schema": { "type": "object", "required": ["body"], "properties": { "body": { "type": "string", "minLength": 1, "maxLength": 1000 }, "mentions": { "type": "array", "maxItems": 20, "uniqueItems": true, "items": { "type": "integer", "minimum": 1 }, "description": "User IDs of registered active members of this group and workspace to notify" } } } } }
         },
         "responses": {
           "201": { "description": "Comment created", "content": { "application/json": { "schema": { "type": "object", "required": ["comment"], "properties": { "comment": { "$ref": "#/components/schemas/ExpenseComment" } } } } } },
           "400": { "description": "Invalid comment text" },
           "403": { "description": "Workspace viewers cannot post comments" },
+          "404": { "description": "Expense not found or inaccessible" }
+        }
+      }
+    },
+    "/api/expenses/{expenseId}/history": {
+      "get": {
+        "tags": ["Expenses"],
+        "summary": "List expense edits with before-and-after snapshots (group members only)",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "expenseId", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": { "description": "Expense edit history", "content": { "application/json": { "schema": { "type": "object", "required": ["history"], "properties": { "history": { "type": "array", "items": { "$ref": "#/components/schemas/ExpenseEditHistoryEntry" } } } } } } },
           "404": { "description": "Expense not found or inaccessible" }
         }
       }

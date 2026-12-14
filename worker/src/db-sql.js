@@ -67,5 +67,9 @@ export const MIGRATIONS = [
   {
     "name": "016_expense_comments.sql",
     "sql": "CREATE TABLE expense_comments (\r\n  id          INTEGER PRIMARY KEY AUTOINCREMENT,\r\n  expense_id  INTEGER NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,\r\n  user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,\r\n  author_name TEXT    NOT NULL,\r\n  body        TEXT    NOT NULL,\r\n  created_at  TEXT    NOT NULL DEFAULT (datetime('now'))\r\n);\r\n\r\nCREATE INDEX idx_expense_comments_expense\r\n  ON expense_comments(expense_id, created_at, id);\r\n"
+  },
+  {
+    "name": "017_expense_activity.sql",
+    "sql": "CREATE TABLE expense_edit_history (\r\n  id          INTEGER PRIMARY KEY AUTOINCREMENT,\r\n  expense_id  INTEGER NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,\r\n  edited_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,\r\n  editor_name TEXT    NOT NULL,\r\n  before_data TEXT    NOT NULL,\r\n  after_data  TEXT    NOT NULL,\r\n  created_at  TEXT    NOT NULL DEFAULT (datetime('now'))\r\n);\r\n\r\nCREATE INDEX idx_expense_edit_history_expense\r\n  ON expense_edit_history(expense_id, id);\r\n\r\nCREATE TABLE expense_comment_mentions (\r\n  id             INTEGER PRIMARY KEY AUTOINCREMENT,\r\n  comment_id     INTEGER NOT NULL REFERENCES expense_comments(id) ON DELETE CASCADE,\r\n  user_id        INTEGER REFERENCES users(id) ON DELETE SET NULL,\r\n  mentioned_name TEXT    NOT NULL,\r\n  created_at     TEXT    NOT NULL DEFAULT (datetime('now')),\r\n  UNIQUE (comment_id, user_id)\r\n);\r\n\r\nCREATE INDEX idx_expense_comment_mentions_comment\r\n  ON expense_comment_mentions(comment_id, id);\r\n"
   }
 ];

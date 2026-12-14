@@ -8,7 +8,7 @@ import { calculateSplits } from '../services/splits.js';
 import { calculateItemizedExpense } from '../services/itemizedExpenses.js';
 import { recordExpenseEntries, replaceExpenseLedger, reverseExpense } from '../services/ledger.js';
 import { recordAudit } from '../services/audit.js';
-import { notifyGroup } from '../services/notifications.js';
+import { notifyGroup, notifyUser } from '../services/notifications.js';
 import { notifyBudgetAlerts } from '../services/budgets.js';
 import { getIdempotentResponse, getIdempotencyKey, storeIdempotentResponse } from '../services/idempotency.js';
 import { paginate } from '../utils/pagination.js';
@@ -26,6 +26,73 @@ const router = Router();
 router.use(authRequired, workspaceContext);
 
 export const CATEGORIES = ['food', 'travel', 'stay', 'shopping', 'bills', 'entertainment', 'health', 'other'];
+
+function getExpenseSnapshot(db, expenseId) {
+  const expense = plain(db.prepare(
+    `SELECT e.title, e.amount, e.category, e.expense_date, e.note, e.tax_amount, e.tip_amount,
+            e.payer_id, m.name AS payer_name
+     FROM expenses e JOIN members m ON m.id = e.payer_id
+     WHERE e.id = ?`,
+  ).get(expenseId));
+  const splits = db.prepare(
+    `SELECT s.member_id, m.name AS member_name, s.amount
+     FROM expense_splits s JOIN members m ON m.id = s.member_id
+     WHERE s.expense_id = ?
+     ORDER BY s.member_id`,
+  ).all(expenseId).map(plain);
+  const itemRows = db.prepare(
+    `SELECT i.id, i.description, i.amount, i.position,
+            s.member_id, s.amount AS share_amount, m.name AS member_name
+     FROM expense_items i
+     LEFT JOIN expense_item_splits s ON s.item_id = i.id
+     LEFT JOIN members m ON m.id = s.member_id
+     WHERE i.expense_id = ?
+     ORDER BY i.position, s.member_id`,
+  ).all(expenseId).map(plain);
+  const items = [];
+  for (const row of itemRows) {
+    let item = items[items.length - 1];
+    if (!item || item.id !== row.id) {
+      item = { id: row.id, description: row.description, amount: row.amount, shares: [] };
+      items.push(item);
+    }
+    if (row.member_id !== null) {
+      item.shares.push({ member_id: row.member_id, member_name: row.member_name, amount: row.share_amount });
+    }
+  }
+  return {
+    title: expense.title,
+    amount: expense.amount,
+    category: expense.category,
+    expense_date: expense.expense_date,
+    note: expense.note,
+    tax_amount: expense.tax_amount,
+    tip_amount: expense.tip_amount,
+    payer: { id: expense.payer_id, name: expense.payer_name },
+    splits,
+    items: items.map(({ description, amount, shares }) => ({ description, amount, shares })),
+  };
+}
+
+function commentsWithMentions(db, comments, expenseId) {
+  const mentions = db.prepare(
+    `SELECT cm.comment_id, cm.user_id, cm.mentioned_name
+     FROM expense_comment_mentions cm
+     JOIN expense_comments c ON c.id = cm.comment_id
+     WHERE c.expense_id = ?
+     ORDER BY cm.id`,
+  ).all(expenseId).map(plain);
+  const mentionsByComment = new Map();
+  for (const mention of mentions) {
+    const list = mentionsByComment.get(mention.comment_id) || [];
+    list.push({ user_id: mention.user_id, name: mention.mentioned_name });
+    mentionsByComment.set(mention.comment_id, list);
+  }
+  return comments.map((comment) => ({
+    ...comment,
+    mentions: mentionsByComment.get(comment.id) || [],
+  }));
+}
 
 router.get('/groups/:id/expenses', (req, res) => {
   const groupId = Number(req.params.id);
@@ -48,7 +115,7 @@ router.get('/expenses/:expenseId/comments', (req, res) => {
     )
     .all(expenseId)
     .map(plain);
-  res.json({ comments });
+  res.json({ comments: commentsWithMentions(getDb(), comments, expenseId) });
 });
 
 router.post('/expenses/:expenseId/comments', (req, res) => {
@@ -58,6 +125,21 @@ router.post('/expenses/:expenseId/comments', (req, res) => {
   if (!expense) throw notFound('Expense not found');
   getGroupForUser(expense.group_id, req);
   const body = str(req.body?.body, 'Comment', { max: 1000 });
+  const requestedMentions = req.body?.mentions ?? [];
+  if (!Array.isArray(requestedMentions) || requestedMentions.length > 20) {
+    throw badRequest('Mentions must be a list of at most 20 group members');
+  }
+  const mentionIds = [...new Set(requestedMentions.map((id) => integer(id, 'Mentioned user', { min: 1 })))];
+  const groupMembers = getMembers(expense.group_id);
+  const mentionTargets = mentionIds.map((userId) => groupMembers.find((member) => member.user_id === userId));
+  const workspaceUsers = new Set(getDb()
+    .prepare('SELECT user_id FROM workspace_members WHERE workspace_id = ?')
+    .all(req.workspace.id)
+    .map((row) => row.user_id));
+  if (mentionTargets.some((member) => !member || !workspaceUsers.has(member.user_id))) {
+    throw badRequest('Mentioned users must be active members of this group and workspace');
+  }
+
   const comment = transaction((tx) => {
     const result = tx
       .prepare(
@@ -66,21 +148,61 @@ router.post('/expenses/:expenseId/comments', (req, res) => {
       )
       .run(expenseId, req.user.id, req.user.name, body);
     const id = Number(result.lastInsertRowid);
+    const insertMention = tx.prepare(
+      `INSERT INTO expense_comment_mentions (comment_id, user_id, mentioned_name)
+       VALUES (?, ?, ?)`,
+    );
+    for (const member of mentionTargets) {
+      insertMention.run(id, member.user_id, member.name);
+      if (member.user_id !== req.user.id) {
+        notifyUser(tx, {
+          workspaceId: req.workspace.id,
+          userId: member.user_id,
+          type: 'expense_comment_mention',
+          title: 'You were mentioned in an expense comment',
+          body: `${req.user.name} mentioned you on “${expense.title}”.`,
+          data: { group_id: expense.group_id, expense_id: expenseId, comment_id: id },
+        });
+      }
+    }
     recordAudit(tx, {
       workspaceId: req.workspace.id,
       userId: req.user.id,
       action: 'expense.comment_added',
       targetType: 'expense',
       targetId: expenseId,
-      metadata: { comment_id: id, group_id: expense.group_id },
+      metadata: { comment_id: id, group_id: expense.group_id, mention_count: mentionTargets.length },
       ipAddress: req.ip,
     });
-    return plain(tx.prepare(
+    const created = plain(tx.prepare(
       `SELECT id, expense_id, user_id, author_name, body, created_at
        FROM expense_comments WHERE id = ?`,
     ).get(id));
+    return commentsWithMentions(tx, [created], expenseId)[0];
   });
   res.status(201).json({ comment });
+});
+
+router.get('/expenses/:expenseId/history', (req, res) => {
+  const expenseId = Number(req.params.expenseId);
+  const expense = plain(getDb().prepare('SELECT id, group_id FROM expenses WHERE id = ?').get(expenseId));
+  if (!expense) throw notFound('Expense not found');
+  getGroupForUser(expense.group_id, req);
+  const history = getDb().prepare(
+    `SELECT id, expense_id, edited_by, editor_name, before_data, after_data, created_at
+     FROM expense_edit_history
+     WHERE expense_id = ?
+     ORDER BY id DESC`,
+  ).all(expenseId).map((row) => ({
+    id: row.id,
+    expense_id: row.expense_id,
+    edited_by: row.edited_by,
+    editor_name: row.editor_name,
+    before: JSON.parse(row.before_data),
+    after: JSON.parse(row.after_data),
+    created_at: row.created_at,
+  }));
+  res.json({ history });
 });
 
 router.post('/groups/:id/expenses', (req, res) => {
@@ -219,6 +341,7 @@ router.patch('/expenses/:expenseId', (req, res) => {
   const tipAmount = itemized?.tip_amount || 0;
 
   const updated = transaction((tx) => {
+    const before = getExpenseSnapshot(tx, expense.id);
     replaceExpenseLedger(tx, { expenseId: expense.id, createdBy: req.user.id });
     tx.prepare(
       `UPDATE expenses
@@ -259,6 +382,12 @@ router.patch('/expenses/:expenseId', (req, res) => {
       occurredAt: expenseDate,
       createdBy: req.user.id,
     });
+    const after = getExpenseSnapshot(tx, expense.id);
+    tx.prepare(
+      `INSERT INTO expense_edit_history
+         (expense_id, edited_by, editor_name, before_data, after_data)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(expense.id, req.user.id, req.user.name, JSON.stringify(before), JSON.stringify(after));
     recordAudit(tx, {
       workspaceId: req.workspace.id,
       userId: req.user.id,

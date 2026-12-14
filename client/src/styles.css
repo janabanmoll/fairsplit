@@ -426,6 +426,25 @@ strong { font-weight: 650; }
 .expense-comments__form { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 .expense-comments__form textarea { width: 100%; resize: vertical; }
 .expense-comments__actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.expense-comments__mentions, .expense-comments__selected-mentions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.expense-comments__mentions span, .expense-comments__selected-mentions span { padding: 3px 8px; border-radius: 999px; background: #d7edce18; color: var(--brand); font-size: 11px; }
+.expense-comments__mention-picker { position: relative; }
+.expense-comments__mention-picker summary { display: flex; align-items: center; gap: 6px; width: fit-content; color: var(--brand); font-size: 12px; cursor: pointer; list-style: none; }
+.expense-comments__mention-picker summary::-webkit-details-marker { display: none; }
+.expense-comments__mention-picker > div { display: grid; gap: 6px; max-height: 180px; overflow-y: auto; padding: 8px; margin-top: 6px; border: 1px solid var(--line); border-radius: 9px; background: #10281a; }
+.expense-comments__mention-picker label { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 12px; cursor: pointer; }
+.expense-comments__mention-picker input { accent-color: var(--brand); }
+.expense-history { display: grid; gap: 12px; max-height: 65vh; overflow-y: auto; }
+.expense-history__entry { padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: #10281a; }
+.expense-history__entry > header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 9px; border-bottom: 1px solid var(--line); }
+.expense-history__entry > header strong { color: var(--ink); font-size: 12px; }
+.expense-history__entry time { color: var(--muted); font-size: 10px; }
+.expense-history__changes { display: grid; }
+.expense-history__change { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
+.expense-history__change:last-child { border-bottom: 0; }
+.expense-history__change > strong { color: var(--muted); font-size: 11px; }
+.expense-history__change > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.expense-history__change del { color: var(--muted); }
 
 /* ---------- Charts ---------- */
 .analytics-controls { padding: 18px 22px; }

@@ -642,13 +642,18 @@ export default function Settings() {
           <div className="card__head"><div><h3>Notifications</h3><p>In-app alerts from group activity.</p></div><button type="button" className="button button--tiny button--ghost" onClick={markAllRead}><Check size={14} /> Mark all read</button></div>
           {notifications.length ? (
             <div className="audit-list">
-              {notifications.map((item) => (
-                <div className={item.read_at ? 'audit-row' : 'audit-row audit-row--unread'} key={item.id}>
-                  <span className="audit-row__icon"><Bell size={15} /></span>
-                  <div><strong>{item.title}</strong><small>{item.body}</small></div>
-                  {!item.read_at && <button type="button" className="button button--tiny button--ghost" onClick={() => markRead(item.id)}>Mark read</button>}
-                </div>
-              ))}
+              {notifications.map((item) => {
+                const data = typeof item.data === 'string' ? JSON.parse(item.data) : item.data;
+                const groupId = item.type === 'expense_comment_mention' ? Number(data?.group_id) : null;
+                return (
+                  <div className={item.read_at ? 'audit-row' : 'audit-row audit-row--unread'} key={item.id}>
+                    <span className="audit-row__icon"><Bell size={15} /></span>
+                    <div><strong>{item.title}</strong><small>{item.body}</small></div>
+                    {Number.isInteger(groupId) && groupId > 0 && <Link className="button button--tiny button--ghost" to={`/groups/${groupId}`}>Open group</Link>}
+                    {!item.read_at && <button type="button" className="button button--tiny button--ghost" onClick={() => markRead(item.id)}>Mark read</button>}
+                  </div>
+                );
+              })}
             </div>
           ) : <div className="empty-state empty-state--small">You're all caught up. 🎉</div>}
           <p className="hint" style={{ marginTop: 16 }}><ArrowRight size={13} /> Notifications also create rows in the outbox for delivery and weekly digests.</p>

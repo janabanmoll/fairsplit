@@ -36,9 +36,9 @@ async function request(urlPath, { method = 'GET', body, token, workspaceId } = {
 }
 
 async function createAccount(name, address) {
-  // Tests share one IP, so reset auth buckets instead of tripping the limiter
-  // as the number of accounts in this file grows. Rate limiting has its own test.
-  getDb().prepare("DELETE FROM rate_limits WHERE bucket LIKE 'auth:%'").run();
+  // Tests share one IP, so reset request buckets instead of tripping limits
+  // as the number of accounts and feature requests in this file grows.
+  getDb().prepare("DELETE FROM rate_limits WHERE bucket LIKE 'auth:%' OR bucket LIKE 'api:%'").run();
 
   const password = 'Password123!';
   const registered = await request('/api/auth/register', {
@@ -155,7 +155,7 @@ test('expense edits replace the active split and append ledger history', async (
   assert.equal(reversals.count, 2);
 });
 
-test('expense comments are shared with group members and enforced by workspace role', async () => {
+test('expense history and comment mentions are visible, validated and notified', async () => {
   const owner = await createAccount('Comment Owner', 'comment-owner@test.dev');
   const member = await createAccount('Comment Member', 'comment-member@test.dev');
   const outsider = await createAccount('Comment Outsider', 'comment-outsider@test.dev');
@@ -196,16 +196,71 @@ test('expense comments are shared with group members and enforced by workspace r
   });
   assert.equal(createdExpense.status, 201);
   const commentsPath = `/api/expenses/${createdExpense.body.expense.id}/comments`;
+  const historyPath = `/api/expenses/${createdExpense.body.expense.id}/history`;
+
+  const emptyHistory = await request(historyPath, {
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(emptyHistory.status, 200);
+  assert.deepEqual(emptyHistory.body.history, []);
+
+  const edited = await request(`/api/expenses/${createdExpense.body.expense.id}`, {
+    method: 'PATCH',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: {
+      title: 'Updated taxi fare',
+      amount: 2000,
+      expense_date: new Date().toISOString().slice(0, 10),
+      payer_id: createdGroup.body.group.my_member_id,
+      split_mode: 'items',
+      items: [
+        {
+          description: 'Taxi ride',
+          amount: 2000,
+          member_ids: [
+            createdGroup.body.group.my_member_id,
+            joined.body.group.my_member_id,
+          ],
+        },
+      ],
+    },
+  });
+  assert.equal(edited.status, 200);
+  const history = await request(historyPath, {
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(history.body.history.length, 1);
+  assert.equal(history.body.history[0].editor_name, owner.user.name);
+  assert.equal(history.body.history[0].before.title, 'Taxi fare');
+  assert.equal(history.body.history[0].after.title, 'Updated taxi fare');
+  assert.equal(history.body.history[0].before.amount, 1800);
+  assert.equal(history.body.history[0].after.amount, 2000);
+  assert.equal(history.body.history[0].before.splits.length, 1);
+  assert.equal(history.body.history[0].after.splits.length, 2);
+  assert.equal(history.body.history[0].after.items.length, 1);
+  assert.equal(history.body.history[0].after.items[0].description, 'Taxi ride');
+  assert.equal(history.body.history[0].after.items[0].shares.length, 2);
 
   const posted = await request(commentsPath, {
     method: 'POST',
     token: owner.token,
     workspaceId: owner.workspaceId,
-    body: { body: 'Please upload the receipt when you can.' },
+    body: { body: 'Please upload the receipt when you can.', mentions: [member.user.id] },
   });
   assert.equal(posted.status, 201);
   assert.equal(posted.body.comment.author_name, owner.user.name);
   assert.equal(posted.body.comment.body, 'Please upload the receipt when you can.');
+  assert.deepEqual(posted.body.comment.mentions, [{ user_id: member.user.id, name: member.user.name }]);
+  const mentionNotification = getDb().prepare(
+    `SELECT type, data FROM notifications
+     WHERE user_id = ? AND type = 'expense_comment_mention'
+     ORDER BY id DESC LIMIT 1`,
+  ).get(member.user.id);
+  assert.equal(mentionNotification.type, 'expense_comment_mention');
+  assert.equal(JSON.parse(mentionNotification.data).expense_id, createdExpense.body.expense.id);
 
   const visibleToGroupMember = await request(commentsPath, {
     token: member.token,
@@ -213,6 +268,14 @@ test('expense comments are shared with group members and enforced by workspace r
   });
   assert.equal(visibleToGroupMember.status, 200);
   assert.deepEqual(visibleToGroupMember.body.comments.map((comment) => comment.id), [posted.body.comment.id]);
+  assert.deepEqual(visibleToGroupMember.body.comments[0].mentions, [{ user_id: member.user.id, name: member.user.name }]);
+
+  const visibleHistory = await request(historyPath, {
+    token: member.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(visibleHistory.status, 200);
+  assert.equal(visibleHistory.body.history[0].after.title, 'Updated taxi fare');
 
   const viewerPost = await request(commentsPath, {
     method: 'POST',
@@ -222,11 +285,24 @@ test('expense comments are shared with group members and enforced by workspace r
   });
   assert.equal(viewerPost.status, 403);
 
+  const invalidMention = await request(commentsPath, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { body: 'Mention an outsider', mentions: [outsider.user.id] },
+  });
+  assert.equal(invalidMention.status, 400);
+
   const outsiderRead = await request(commentsPath, {
     token: outsider.token,
     workspaceId: owner.workspaceId,
   });
   assert.equal(outsiderRead.status, 404);
+  const outsiderHistory = await request(historyPath, {
+    token: outsider.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(outsiderHistory.status, 404);
   const outsiderPost = await request(commentsPath, {
     method: 'POST',
     token: outsider.token,
