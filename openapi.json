@@ -96,6 +96,18 @@
           "shares": { "type": "array", "items": { "$ref": "#/components/schemas/Split" } }
         }
       },
+      "ExpenseComment": {
+        "type": "object",
+        "required": ["id", "expense_id", "author_name", "body", "created_at"],
+        "properties": {
+          "id": { "type": "integer" },
+          "expense_id": { "type": "integer" },
+          "user_id": { "type": ["integer", "null"] },
+          "author_name": { "type": "string" },
+          "body": { "type": "string", "maxLength": 1000 },
+          "created_at": { "type": "string", "format": "date-time" }
+        }
+      },
       "Expense": {
         "type": "object",
         "required": ["id", "group_id", "payer_id", "title", "amount", "category", "expense_date"],
@@ -620,6 +632,34 @@
           }
         },
         "responses": { "200": { "description": "Updated expense" }, "400": { "description": "Validation error" }, "403": { "description": "Not allowed to edit this expense" }, "404": { "description": "Expense not found" } }
+      }
+    },
+    "/api/expenses/{expenseId}/comments": {
+      "get": {
+        "tags": ["Expenses"],
+        "summary": "List comments on an expense (group members only)",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "expenseId", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": {
+          "200": { "description": "Expense comments", "content": { "application/json": { "schema": { "type": "object", "required": ["comments"], "properties": { "comments": { "type": "array", "items": { "$ref": "#/components/schemas/ExpenseComment" } } } } } } },
+          "404": { "description": "Expense not found or inaccessible" }
+        }
+      },
+      "post": {
+        "tags": ["Expenses"],
+        "summary": "Add a comment to an expense (workspace viewers cannot post)",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "expenseId", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "object", "required": ["body"], "properties": { "body": { "type": "string", "minLength": 1, "maxLength": 1000 } } } } }
+        },
+        "responses": {
+          "201": { "description": "Comment created", "content": { "application/json": { "schema": { "type": "object", "required": ["comment"], "properties": { "comment": { "$ref": "#/components/schemas/ExpenseComment" } } } } } },
+          "400": { "description": "Invalid comment text" },
+          "403": { "description": "Workspace viewers cannot post comments" },
+          "404": { "description": "Expense not found or inaccessible" }
+        }
       }
     },
     "/api/groups/{id}/expenses": {

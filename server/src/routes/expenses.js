@@ -34,6 +34,55 @@ router.get('/groups/:id/expenses', (req, res) => {
   res.json({ expenses: items, pagination });
 });
 
+router.get('/expenses/:expenseId/comments', (req, res) => {
+  const expenseId = Number(req.params.expenseId);
+  const expense = plain(getDb().prepare('SELECT id, group_id FROM expenses WHERE id = ?').get(expenseId));
+  if (!expense) throw notFound('Expense not found');
+  getGroupForUser(expense.group_id, req);
+  const comments = getDb()
+    .prepare(
+      `SELECT id, expense_id, user_id, author_name, body, created_at
+       FROM expense_comments
+       WHERE expense_id = ?
+       ORDER BY created_at, id`,
+    )
+    .all(expenseId)
+    .map(plain);
+  res.json({ comments });
+});
+
+router.post('/expenses/:expenseId/comments', (req, res) => {
+  if (req.workspace.role === 'viewer') throw forbidden('Viewers cannot add comments');
+  const expenseId = Number(req.params.expenseId);
+  const expense = plain(getDb().prepare('SELECT id, group_id FROM expenses WHERE id = ?').get(expenseId));
+  if (!expense) throw notFound('Expense not found');
+  getGroupForUser(expense.group_id, req);
+  const body = str(req.body?.body, 'Comment', { max: 1000 });
+  const comment = transaction((tx) => {
+    const result = tx
+      .prepare(
+        `INSERT INTO expense_comments (expense_id, user_id, author_name, body)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(expenseId, req.user.id, req.user.name, body);
+    const id = Number(result.lastInsertRowid);
+    recordAudit(tx, {
+      workspaceId: req.workspace.id,
+      userId: req.user.id,
+      action: 'expense.comment_added',
+      targetType: 'expense',
+      targetId: expenseId,
+      metadata: { comment_id: id, group_id: expense.group_id },
+      ipAddress: req.ip,
+    });
+    return plain(tx.prepare(
+      `SELECT id, expense_id, user_id, author_name, body, created_at
+       FROM expense_comments WHERE id = ?`,
+    ).get(id));
+  });
+  res.status(201).json({ comment });
+});
+
 router.post('/groups/:id/expenses', (req, res) => {
   if (req.workspace.role === 'viewer') throw forbidden('Viewers cannot add expenses');
   const groupId = Number(req.params.id);

@@ -1,7 +1,7 @@
-import { Copy, Pencil, ReceiptText, Trash2 } from 'lucide-react';
+import { Copy, MessageCircle, Pencil, ReceiptText, Trash2 } from 'lucide-react';
 import { categoryMeta, dateLabel, money } from '../lib/format.js';
 
-export default function ExpenseRow({ expense, onEdit, onDuplicate, onDelete, onReceipt, showGroup = false, currency: groupCurrency }) {
+export default function ExpenseRow({ expense, onEdit, onDuplicate, onDelete, onReceipt, onComments, showGroup = false, currency: groupCurrency }) {
   const meta = categoryMeta(expense.category);
   const currency = groupCurrency || expense.currency || 'INR';
   return (
@@ -60,6 +60,11 @@ export default function ExpenseRow({ expense, onEdit, onDuplicate, onDelete, onR
       {onReceipt && (
         <button type="button" className="icon-button" onClick={() => onReceipt(expense)} title="View or add receipt" aria-label={`View or add receipt for ${expense.title}`}>
           <ReceiptText size={16} />
+        </button>
+      )}
+      {onComments && (
+        <button type="button" className="icon-button" onClick={() => onComments(expense)} title="View or add comments" aria-label={`View or add comments for ${expense.title}`}>
+          <MessageCircle size={16} />
         </button>
       )}
       {onDelete && (
