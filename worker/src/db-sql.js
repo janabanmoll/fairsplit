@@ -63,5 +63,9 @@ export const MIGRATIONS = [
   {
     "name": "015_group_member_removal.sql",
     "sql": "ALTER TABLE members ADD COLUMN removed_at TEXT;\r\n\r\nCREATE INDEX IF NOT EXISTS idx_members_group_active\r\n  ON members(group_id, removed_at, id);\r\n"
+  },
+  {
+    "name": "016_expense_comments.sql",
+    "sql": "CREATE TABLE expense_comments (\r\n  id          INTEGER PRIMARY KEY AUTOINCREMENT,\r\n  expense_id  INTEGER NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,\r\n  user_id     INTEGER REFERENCES users(id) ON DELETE SET NULL,\r\n  author_name TEXT    NOT NULL,\r\n  body        TEXT    NOT NULL,\r\n  created_at  TEXT    NOT NULL DEFAULT (datetime('now'))\r\n);\r\n\r\nCREATE INDEX idx_expense_comments_expense\r\n  ON expense_comments(expense_id, created_at, id);\r\n"
   }
 ];

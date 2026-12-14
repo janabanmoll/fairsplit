@@ -155,6 +155,102 @@ test('expense edits replace the active split and append ledger history', async (
   assert.equal(reversals.count, 2);
 });
 
+test('expense comments are shared with group members and enforced by workspace role', async () => {
+  const owner = await createAccount('Comment Owner', 'comment-owner@test.dev');
+  const member = await createAccount('Comment Member', 'comment-member@test.dev');
+  const outsider = await createAccount('Comment Outsider', 'comment-outsider@test.dev');
+  const createdGroup = await request('/api/groups', {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { name: 'Expense comments test' },
+  });
+  assert.equal(createdGroup.status, 201);
+
+  const joined = await request('/api/groups/join', {
+    method: 'POST',
+    token: member.token,
+    workspaceId: member.workspaceId,
+    body: { code: createdGroup.body.group.invite_code },
+  });
+  assert.equal(joined.status, 200);
+  getDb().prepare(
+    "UPDATE workspace_members SET role = 'viewer' WHERE workspace_id = ? AND user_id = ?",
+  ).run(owner.workspaceId, member.user.id);
+  getDb().prepare(
+    "INSERT INTO workspace_members (workspace_id, user_id, role) VALUES (?, ?, 'member')",
+  ).run(owner.workspaceId, outsider.user.id);
+
+  const createdExpense = await request(`/api/groups/${createdGroup.body.group.id}/expenses`, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: {
+      title: 'Taxi fare',
+      amount: 1800,
+      expense_date: new Date().toISOString().slice(0, 10),
+      payer_id: createdGroup.body.group.my_member_id,
+      split_mode: 'equal',
+      splits: [{ member_id: createdGroup.body.group.my_member_id }],
+    },
+  });
+  assert.equal(createdExpense.status, 201);
+  const commentsPath = `/api/expenses/${createdExpense.body.expense.id}/comments`;
+
+  const posted = await request(commentsPath, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { body: 'Please upload the receipt when you can.' },
+  });
+  assert.equal(posted.status, 201);
+  assert.equal(posted.body.comment.author_name, owner.user.name);
+  assert.equal(posted.body.comment.body, 'Please upload the receipt when you can.');
+
+  const visibleToGroupMember = await request(commentsPath, {
+    token: member.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(visibleToGroupMember.status, 200);
+  assert.deepEqual(visibleToGroupMember.body.comments.map((comment) => comment.id), [posted.body.comment.id]);
+
+  const viewerPost = await request(commentsPath, {
+    method: 'POST',
+    token: member.token,
+    workspaceId: owner.workspaceId,
+    body: { body: 'Read-only comment attempt' },
+  });
+  assert.equal(viewerPost.status, 403);
+
+  const outsiderRead = await request(commentsPath, {
+    token: outsider.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(outsiderRead.status, 404);
+  const outsiderPost = await request(commentsPath, {
+    method: 'POST',
+    token: outsider.token,
+    workspaceId: owner.workspaceId,
+    body: { body: 'Not a group member' },
+  });
+  assert.equal(outsiderPost.status, 404);
+
+  const blank = await request(commentsPath, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { body: '   ' },
+  });
+  assert.equal(blank.status, 400);
+  const tooLong = await request(commentsPath, {
+    method: 'POST',
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+    body: { body: 'x'.repeat(1001) },
+  });
+  assert.equal(tooLong.status, 400);
+});
+
 test('TOTP setup, login challenge, recovery codes and disable', async () => {
   const account = await createAccount('Two Factor', 'twofactor@test.dev');
 

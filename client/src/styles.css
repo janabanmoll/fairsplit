@@ -416,6 +416,16 @@ strong { font-weight: 650; }
 .expense-row__itemized-shares > strong { font-size: 10px !important; }
 .expense-row__amount { font-size: 14px; white-space: nowrap; margin-left: auto; }
 .expense-row .icon-button { width: 32px; height: 32px; flex-basis: 32px; }
+.expense-comments { display: grid; gap: 16px; }
+.expense-comments__list { display: grid; gap: 10px; max-height: min(52vh, 480px); overflow-y: auto; }
+.expense-comments__comment { padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: #10281a; }
+.expense-comments__comment header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.expense-comments__comment header strong { color: var(--ink); font-size: 12px; }
+.expense-comments__comment time { color: var(--muted); font-size: 10px; }
+.expense-comments__comment p { margin: 7px 0 0; color: var(--ink); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.expense-comments__form { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.expense-comments__form textarea { width: 100%; resize: vertical; }
+.expense-comments__actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
 /* ---------- Charts ---------- */
 .analytics-controls { padding: 18px 22px; }
