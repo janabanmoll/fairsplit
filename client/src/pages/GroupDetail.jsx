@@ -15,6 +15,7 @@ import ExpenseCommentsModal from '../components/ExpenseCommentsModal.jsx';
 import ExpenseHistoryModal from '../components/ExpenseHistoryModal.jsx';
 import SettleModal from '../components/SettleModal.jsx';
 import GroupBudgets from '../components/GroupBudgets.jsx';
+import GroupActivityFeed from '../components/GroupActivityFeed.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { createUpiPaymentUri } from '../../../shared/upi.js';
@@ -326,6 +327,7 @@ export default function GroupDetail() {
 
         <aside className="detail-side">
           <GroupBudgets group={group} budgets={budgets} month={budgetMonth} onUpdated={load} />
+          <GroupActivityFeed group={group} members={members} />
 
           <section className="card">
             <div className="card__head"><div><h3>Balances</h3><p>Positive means they get money back</p></div></div>

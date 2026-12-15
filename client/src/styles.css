@@ -445,6 +445,16 @@ strong { font-weight: 650; }
 .expense-history__change > strong { color: var(--muted); font-size: 11px; }
 .expense-history__change > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .expense-history__change del { color: var(--muted); }
+.activity-feed { display: grid; }
+.activity-feed__item { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 9px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.activity-feed__item:last-of-type { border-bottom: 0; }
+.activity-feed__icon { display: grid; place-items: center; width: 25px; height: 25px; border-radius: 50%; background: #d7edce18; color: var(--brand); }
+.activity-feed__content { min-width: 0; }
+.activity-feed__content p { margin: 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; overflow-wrap: anywhere; }
+.activity-feed__content p strong { color: var(--ink); }
+.activity-feed__content small { display: block; margin-top: 3px; color: var(--muted); font-size: 10.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.activity-feed__content time { display: block; margin-top: 4px; color: #8da49a; font-size: 10px; }
+.activity-feed__toggle { justify-self: start; margin-top: 9px; }
 
 /* ---------- Charts ---------- */
 .analytics-controls { padding: 18px 22px; }
