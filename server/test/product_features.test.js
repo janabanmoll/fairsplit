@@ -262,6 +262,22 @@ test('expense history and comment mentions are visible, validated and notified',
   assert.equal(mentionNotification.type, 'expense_comment_mention');
   assert.equal(JSON.parse(mentionNotification.data).expense_id, createdExpense.body.expense.id);
 
+  const activityPath = `/api/groups/${createdGroup.body.group.id}/activity?limit=100`;
+  const groupActivity = await request(activityPath, {
+    token: owner.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(groupActivity.status, 200);
+  const actions = groupActivity.body.activity.map((item) => item.action);
+  assert.ok(actions.includes('group.created'));
+  assert.ok(actions.includes('group.joined'));
+  assert.ok(actions.includes('expense.created'));
+  assert.ok(actions.includes('expense.edited'));
+  assert.ok(groupActivity.body.activity.some((item) => (
+    item.action === 'expense.comment_added'
+    && item.comment_body === 'Please upload the receipt when you can.'
+  )));
+
   const visibleToGroupMember = await request(commentsPath, {
     token: member.token,
     workspaceId: owner.workspaceId,
@@ -303,6 +319,11 @@ test('expense history and comment mentions are visible, validated and notified',
     workspaceId: owner.workspaceId,
   });
   assert.equal(outsiderHistory.status, 404);
+  const outsiderActivity = await request(activityPath, {
+    token: outsider.token,
+    workspaceId: owner.workspaceId,
+  });
+  assert.equal(outsiderActivity.status, 404);
   const outsiderPost = await request(commentsPath, {
     method: 'POST',
     token: outsider.token,

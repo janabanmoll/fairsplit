@@ -186,6 +186,45 @@ router.get('/:id', (req, res) => {
   });
 });
 
+router.get('/:id/activity', (req, res) => {
+  const groupId = Number(req.params.id);
+  const group = getGroupForUser(groupId, req);
+  const limit = req.query.limit === undefined
+    ? 50
+    : integer(req.query.limit, 'Activity limit', { min: 1, max: 100 });
+  const activity = getDb().prepare(
+    `SELECT a.id, a.action, a.target_type, a.target_id, a.actor_user_id,
+            COALESCE(u.name, 'Former member') AS actor_name,
+            a.metadata, a.created_at, e.title AS expense_title, c.body AS comment_body
+     FROM audit_log a
+     LEFT JOIN users u ON u.id = a.actor_user_id
+     LEFT JOIN expenses e ON e.id = CASE
+       WHEN a.target_type = 'expense' THEN a.target_id
+       ELSE json_extract(a.metadata, '$.expense_id')
+     END
+     LEFT JOIN expense_comments c ON c.id = json_extract(a.metadata, '$.comment_id')
+     WHERE a.workspace_id = ?
+       AND (
+         (a.target_type = 'group' AND a.target_id = ?)
+         OR json_extract(a.metadata, '$.group_id') = ?
+       )
+     ORDER BY a.created_at DESC, a.id DESC
+     LIMIT ?`,
+  ).all(group.workspace_id, groupId, groupId, limit).map((row) => ({
+    id: row.id,
+    action: row.action,
+    target_type: row.target_type,
+    target_id: row.target_id,
+    actor_user_id: row.actor_user_id,
+    actor_name: row.actor_name,
+    metadata: JSON.parse(row.metadata || '{}'),
+    created_at: row.created_at,
+    expense_title: row.expense_title,
+    comment_body: row.comment_body,
+  }));
+  res.json({ activity });
+});
+
 router.post('/:id/members', (req, res) => {
   const groupId = Number(req.params.id);
   const group = getGroupForUser(groupId, req);
