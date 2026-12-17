@@ -1176,6 +1176,26 @@ test('itemized expenses persist line assignments and allocate tax and tip propor
     },
   });
   assert.equal(outsideMember.status, 400);
+
+  const imported = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: account.token,
+    workspaceId: account.workspaceId,
+    body: {
+      title: 'Imported expense with tax',
+      amount: 1000,
+      category: 'food',
+      expense_date: today,
+      payer_id: ownerId,
+      split_mode: 'amounts',
+      splits: [{ member_id: ownerId, value: 1000 }],
+      tax_amount: 100,
+      tip_amount: 50,
+    },
+  });
+  assert.equal(imported.status, 201);
+  assert.equal(imported.body.expense.tax_amount, 100);
+  assert.equal(imported.body.expense.tip_amount, 50);
 });
 
 test('UPI details are validated and exposed only to the current debtor for INR suggestions', async () => {

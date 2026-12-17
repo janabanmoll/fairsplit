@@ -41,7 +41,8 @@ Built using **HTML, CSS, JavaScript, React, Node.js and Express**: a real relati
 - **Browser push notifications** — opt in from Notifications settings and receive Web Push alerts from the existing notification system through VAPID credentials
 - **Greedy debt simplification** — settlements in at most `n − 1` transfers
 - **UPI settlement links** — save your UPI ID and let debtors open their UPI app with the creditor, INR amount and settlement note prefilled; payments are recorded manually in FairSplit
-- **Group CSV export** — download current expenses and settlements with one row per record and a separate share column for each member
+- **Group CSV export** — download expenses and settlements with member share columns, notes and item details
+- **Group CSV import** — review exported expense rows, validate members and splits, flag likely duplicates, and import selected records while skipping settlements
 - **Account data export and deletion** — download account and shared-group data as JSON; permanently delete an account after password and optional 2FA confirmation while transferring shared ownership and anonymizing its member identity
 - **Offline support** — the PWA caches app/API responses; installed Android and Windows apps cache recently viewed workspace data and queue supported expense/payment changes until connectivity returns
 - Record payments ("settle up"), send a rate-limited reminder to a member who owes you, view history, and **reverse** expenses/payments without destroying history

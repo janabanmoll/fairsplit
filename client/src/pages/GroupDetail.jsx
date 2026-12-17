@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Bell, BarChart2, CalendarClock, Check, Copy, Download, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, UserMinus, UserPlus, UsersRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bell, BarChart2, CalendarClock, Check, Copy, Download, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, Upload, UserMinus, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { CATEGORIES, dateLabel, money, today } from '../lib/format.js';
 import { buildGroupCsv } from '../../../shared/groupCsv.js';
@@ -16,6 +16,7 @@ import ExpenseHistoryModal from '../components/ExpenseHistoryModal.jsx';
 import SettleModal from '../components/SettleModal.jsx';
 import GroupBudgets from '../components/GroupBudgets.jsx';
 import GroupActivityFeed from '../components/GroupActivityFeed.jsx';
+import ExpenseImportModal from '../components/ExpenseImportModal.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { createUpiPaymentUri } from '../../../shared/upi.js';
@@ -34,6 +35,7 @@ export default function GroupDetail() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [expenseOpen, setExpenseOpen] = useState(false);
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState(null);
   const [duplicatingExpense, setDuplicatingExpense] = useState(null);
   const [recurringOpen, setRecurringOpen] = useState(false);
@@ -275,6 +277,7 @@ export default function GroupDetail() {
           <button type="button" className="button button--ghost" onClick={() => { setRecurringDraft(null); setRecurringOpen(true); }}><Repeat size={17} /> Recurring</button>
           <button type="button" className="button button--ghost" onClick={() => setSettlement(suggestions[0] || null)}><Check size={17} /> Settle up</button>
           <button type="button" className="button button--ghost" onClick={exportCsv} title="Export active expenses, settlements, and member shares"><Download size={17} /> Export CSV</button>
+          {!can('viewer') && <button type="button" className="button button--ghost" onClick={() => setCsvImportOpen(true)} title="Import expenses from a FairSplit CSV export"><Upload size={17} /> Import CSV</button>}
           <button type="button" className="button button--primary" onClick={() => setExpenseOpen(true)}><Plus size={17} /> Add expense</button>
         </div>
       </section>
@@ -496,6 +499,7 @@ export default function GroupDetail() {
       </div>
 
       {expenseOpen && <ExpenseModal group={{ ...group, members }} onClose={() => setExpenseOpen(false)} onCreated={load} />}
+      {csvImportOpen && <ExpenseImportModal group={group} members={members} expenses={expenses} onClose={() => setCsvImportOpen(false)} onImported={load} />}
       {editingExpense && <ExpenseModal group={{ ...group, members }} expense={editingExpense} onClose={() => setEditingExpense(null)} onCreated={load} />}
       {duplicatingExpense && <ExpenseModal group={{ ...group, members }} expense={duplicatingExpense} duplicate onClose={() => setDuplicatingExpense(null)} onCreated={load} />}
       {recurringOpen && <RecurringModal key={recurringDraft ? `${recurringDraft.title}-${recurringDraft.start_date}` : 'new'} group={{ ...group, members }} initialValues={recurringDraft} onClose={() => setRecurringOpen(false)} onCreated={load} />}

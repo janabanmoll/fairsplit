@@ -663,8 +663,8 @@
                   "split_mode": { "type": "string", "enum": ["equal", "amounts", "percent", "items"] },
                   "splits": { "type": "array", "items": { "$ref": "#/components/schemas/Split" } },
                   "items": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ItemizedExpenseItem" } },
-                  "tax_amount": { "type": "integer", "minimum": 0 },
-                  "tip_amount": { "type": "integer", "minimum": 0 }
+                  "tax_amount": { "type": "integer", "minimum": 0, "description": "Tax in minor currency units, included in the total; allocated proportionally in itemized mode and retained as metadata otherwise" },
+                  "tip_amount": { "type": "integer", "minimum": 0, "description": "Tip in minor currency units, included in the total; allocated proportionally in itemized mode and retained as metadata otherwise" }
                 }
               }
             }
@@ -743,8 +743,8 @@
                   "split_mode": { "type": "string", "enum": ["equal", "amounts", "percent", "items"] },
                   "splits": { "type": "array", "items": { "$ref": "#/components/schemas/Split" }, "description": "Required for equal, amounts, and percent modes" },
                   "items": { "type": "array", "maxItems": 50, "items": { "$ref": "#/components/schemas/ItemizedExpenseItem" }, "description": "Required for items mode" },
-                  "tax_amount": { "type": "integer", "minimum": 0, "description": "Tax in minor currency units; allocated proportionally to item subtotals" },
-                  "tip_amount": { "type": "integer", "minimum": 0, "description": "Tip in minor currency units; allocated proportionally to item subtotals" }
+                  "tax_amount": { "type": "integer", "minimum": 0, "description": "Tax in minor currency units, included in the total; allocated proportionally in itemized mode and retained as metadata otherwise" },
+                  "tip_amount": { "type": "integer", "minimum": 0, "description": "Tip in minor currency units, included in the total; allocated proportionally in itemized mode and retained as metadata otherwise" }
                 }
               }
             }

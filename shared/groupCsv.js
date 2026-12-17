@@ -47,6 +47,7 @@ export function buildGroupCsv({ group, members, expenses, settlements }) {
     'Record type',
     'Date',
     'Description',
+    'Note',
     'Category',
     'Paid by',
     'Paid to',
@@ -54,6 +55,7 @@ export function buildGroupCsv({ group, members, expenses, settlements }) {
     'Currency',
     'Tax',
     'Tip',
+    'Item details',
     ...memberColumns,
   ];
 
@@ -80,6 +82,7 @@ export function buildGroupCsv({ group, members, expenses, settlements }) {
         type,
         date,
         expense.title,
+        expense.note || '',
         expense.category,
         expense.payer_name,
         '',
@@ -87,6 +90,16 @@ export function buildGroupCsv({ group, members, expenses, settlements }) {
         currency,
         amountText(expense.tax_amount ?? 0, currency),
         amountText(expense.tip_amount ?? 0, currency),
+        expense.items?.length
+          ? JSON.stringify(expense.items.map((item) => ({
+            description: item.description,
+            amount: amountText(item.amount, currency),
+            members: item.shares.map((share) => ({
+              id: share.member_id,
+              name: share.member_name || exportMembers.get(share.member_id)?.name || '',
+            })),
+          })))
+          : '',
         ...csvMembers.map((member) => (
           sharesByMember.has(member.id) ? amountText(sharesByMember.get(member.id), currency) : ''
         )),
@@ -98,11 +111,13 @@ export function buildGroupCsv({ group, members, expenses, settlements }) {
       type,
       date,
       settlement.note || 'Settlement',
+      '',
       'Settlement',
       settlement.from_name,
       settlement.to_name,
       amountText(settlement.amount, currency),
       currency,
+      '',
       '',
       '',
       ...csvMembers.map(() => ''),

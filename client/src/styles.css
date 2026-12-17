@@ -455,6 +455,21 @@ strong { font-weight: 650; }
 .activity-feed__content small { display: block; margin-top: 3px; color: var(--muted); font-size: 10.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .activity-feed__content time { display: block; margin-top: 4px; color: #8da49a; font-size: 10px; }
 .activity-feed__toggle { justify-self: start; margin-top: 9px; }
+.csv-import { display: grid; gap: 12px; }
+.csv-import__intro { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.csv-import__summary { display: flex; flex-wrap: wrap; gap: 8px 16px; color: var(--muted); font-size: 11px; }
+.csv-import__table-wrap { max-height: min(52vh, 500px); overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+.csv-import__table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 11px; }
+.csv-import__table th, .csv-import__table td { padding: 9px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.csv-import__table th { position: sticky; top: 0; z-index: 1; background: #10281a; color: var(--muted); font-size: 10px; }
+.csv-import__table tr:last-child td { border-bottom: 0; }
+.csv-import__table input[type="checkbox"] { accent-color: var(--brand); }
+.csv-import__expense { min-width: 120px; max-width: 190px; overflow-wrap: anywhere; color: var(--ink); }
+.csv-import__expense small { display: block; margin-top: 3px; color: var(--muted); }
+.csv-import__status { display: inline-flex; align-items: flex-start; gap: 4px; max-width: 280px; overflow-wrap: anywhere; }
+.csv-import__status--ready { color: var(--brand); }
+.csv-import__status--duplicate { color: #eab36b; }
+.csv-import__status--invalid { color: #f08a82; }
 
 /* ---------- Charts ---------- */
 .analytics-controls { padding: 18px 22px; }
