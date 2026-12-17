@@ -181,9 +181,9 @@ export default function ExpenseModal({ group, expense, duplicate = false, onClos
         note: note.trim(),
         payer_id: Number(payerId),
         split_mode: mode,
-        ...(mode === 'items'
-          ? { items: itemizedItems, tax_amount: taxMinor, tip_amount: tipMinor }
-          : { splits }),
+        tax_amount: taxMinor,
+        tip_amount: tipMinor,
+        ...(mode === 'items' ? { items: itemizedItems } : { splits }),
       };
       const result = await api(editing ? `/expenses/${expense.id}` : `/groups/${group.id}/expenses`, {
         method: editing ? 'PATCH' : 'POST',

@@ -234,8 +234,8 @@ router.post('/groups/:id/expenses', (req, res) => {
     throw badRequest('Expense amount must equal the item subtotal plus tax and tip');
   }
   const splits = itemized?.splits || calculateSplits(amount, splitMode, req.body?.splits, allowedIds);
-  const taxAmount = itemized?.tax_amount || 0;
-  const tipAmount = itemized?.tip_amount || 0;
+  const taxAmount = itemized?.tax_amount ?? integer(req.body?.tax_amount ?? 0, 'Tax', { min: 0, max: amount });
+  const tipAmount = itemized?.tip_amount ?? integer(req.body?.tip_amount ?? 0, 'Tip', { min: 0, max: amount - taxAmount });
 
   const expense = transaction((tx) => {
     const result = tx
@@ -337,8 +337,8 @@ router.patch('/expenses/:expenseId', (req, res) => {
     throw badRequest('Expense amount must equal the item subtotal plus tax and tip');
   }
   const splits = itemized?.splits || calculateSplits(amount, splitMode, req.body?.splits, allowedIds);
-  const taxAmount = itemized?.tax_amount || 0;
-  const tipAmount = itemized?.tip_amount || 0;
+  const taxAmount = itemized?.tax_amount ?? integer(req.body?.tax_amount ?? 0, 'Tax', { min: 0, max: amount });
+  const tipAmount = itemized?.tip_amount ?? integer(req.body?.tip_amount ?? 0, 'Tip', { min: 0, max: amount - taxAmount });
 
   const updated = transaction((tx) => {
     const before = getExpenseSnapshot(tx, expense.id);
