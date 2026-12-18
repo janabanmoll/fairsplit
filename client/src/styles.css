@@ -290,6 +290,14 @@ strong { font-weight: 650; }
 .settle-preview { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 14px; border-radius: 12px; background: #10281a; border: 1px solid var(--line); }
 .settle-preview > div { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; font-weight: 650; }
 .settle-preview > svg { color: var(--brand); }
+.partial-payment { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #091d12; }
+.partial-payment__summary { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.partial-payment__summary div { display: grid; gap: 3px; }
+.partial-payment__summary span { color: var(--muted); font-size: 10.5px; }
+.partial-payment__summary strong { font-size: 13px; }
+.partial-payment__progress { height: 6px; overflow: hidden; border-radius: 999px; background: var(--line); }
+.partial-payment__progress span { display: block; height: 100%; border-radius: inherit; background: var(--brand); transition: width 180ms ease; }
+.partial-payment__choices { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ---------- Auth ---------- */
 .auth-page { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; background: var(--surface); }

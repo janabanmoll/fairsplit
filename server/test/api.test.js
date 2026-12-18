@@ -142,11 +142,33 @@ test('register → group → expense → settle → delete works end to end', as
   const suggestions = await request(`/api/groups/${groupId}/suggestions`, { token: tokenA });
   assert.equal(suggestions.body.suggestions.length, 2);
 
+  const overpayment = await request(`/api/groups/${groupId}/settlements`, {
+    method: 'POST',
+    token: tokenB,
+    workspaceId: joined.body.workspace_id,
+    body: { from_id: bobId, to_id: aliceId, amount: 40001, note: 'Too much' },
+  });
+  assert.equal(overpayment.status, 409);
+
+  const partial = await request(`/api/groups/${groupId}/settlements`, {
+    method: 'POST',
+    token: tokenB,
+    workspaceId: joined.body.workspace_id,
+    body: { from_id: bobId, to_id: aliceId, amount: 20000, note: 'Partial payment' },
+  });
+  assert.equal(partial.status, 201);
+
+  const partialBalances = await request(`/api/groups/${groupId}/balances`, { token: tokenA });
+  assert.equal(partialBalances.body.balances.find((item) => item.id === bobId).balance, -20000);
+
+  const remainingSuggestions = await request(`/api/groups/${groupId}/suggestions`, { token: tokenA });
+  assert.ok(remainingSuggestions.body.suggestions.some((item) => item.from_id === bobId && item.to_id === aliceId && item.amount === 20000));
+
   const settled = await request(`/api/groups/${groupId}/settlements`, {
     method: 'POST',
     token: tokenB,
     workspaceId: joined.body.workspace_id,
-    body: { from_id: bobId, to_id: aliceId, amount: 40000, note: 'UPI' },
+    body: { from_id: bobId, to_id: aliceId, amount: 20000, note: 'UPI' },
   });
   assert.equal(settled.status, 201);
 
