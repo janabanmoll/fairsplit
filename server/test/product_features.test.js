@@ -842,7 +842,7 @@ test('balances include every settlement, not just the most recent 50', async () 
     workspaceId: owner.workspaceId,
     body: {
       title: 'Shared cost',
-      amount: 1000,
+      amount: 1020,
       category: 'other',
       expense_date: '2026-01-01',
       payer_id: ownerId,
@@ -871,8 +871,8 @@ test('balances include every settlement, not just the most recent 50', async () 
   });
   assert.equal(detail.status, 200);
   assert.equal(detail.body.settlements.length, 51);
-  assert.equal(detail.body.balances_list.find((member) => member.id === ownerId).balance, -10);
-  assert.equal(detail.body.balances_list.find((member) => member.id === friendId).balance, 10);
+  assert.equal(detail.body.balances_list.find((member) => member.id === ownerId).balance, 0);
+  assert.equal(detail.body.balances_list.find((member) => member.id === friendId).balance, 0);
 });
 
 test('monthly budgets report spending and alert once at 80 and 100 percent', async () => {

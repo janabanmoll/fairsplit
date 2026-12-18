@@ -112,6 +112,20 @@ router.post('/groups/:id/settlements', (req, res) => {
   const from = findMember(groupId, fromId, 'Payer');
   const to = findMember(groupId, toId, 'Receiver');
 
+  const current = getGroupData(groupId);
+  const payerBalance = current.balances.get(fromId) || 0;
+  const receiverBalance = current.balances.get(toId) || 0;
+  if (payerBalance >= 0) throw conflict('This member has no outstanding balance to pay');
+  if (receiverBalance <= 0) throw conflict('This member does not have an outstanding balance to receive');
+
+  const matchingSuggestion = current.suggestions.find(
+    (item) => item.from_id === fromId && item.to_id === toId,
+  );
+  const remainingLimit = matchingSuggestion?.amount || Math.min(-payerBalance, receiverBalance);
+  if (amount > remainingLimit) {
+    throw conflict(`The remaining payment balance is ${formatMinorUnits(remainingLimit, group.currency || 'INR')}`);
+  }
+
   const settlement = transaction((db) => {
     const result = db
       .prepare('INSERT INTO settlements (group_id, from_id, to_id, amount, note, created_by) VALUES (?, ?, ?, ?, ?, ?)')
