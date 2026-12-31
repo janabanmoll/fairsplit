@@ -163,11 +163,11 @@ export function runDueRecurring({ workspaceId = null, today = todayIso(), limit 
   const db = getDb();
   const schedules = workspaceId
     ? db
-        .prepare('SELECT * FROM recurring_expenses WHERE active = 1 AND next_run_date <= ? AND workspace_id = ? ORDER BY next_run_date, id LIMIT ?')
+        .prepare('SELECT r.* FROM recurring_expenses r JOIN groups g ON g.id = r.group_id WHERE r.active = 1 AND r.next_run_date <= ? AND r.workspace_id = ? AND g.archived_at IS NULL ORDER BY r.next_run_date, r.id LIMIT ?')
         .all(today, workspaceId, limit)
         .map(plain)
     : db
-        .prepare('SELECT * FROM recurring_expenses WHERE active = 1 AND next_run_date <= ? ORDER BY next_run_date, id LIMIT ?')
+        .prepare('SELECT r.* FROM recurring_expenses r JOIN groups g ON g.id = r.group_id WHERE r.active = 1 AND r.next_run_date <= ? AND g.archived_at IS NULL ORDER BY r.next_run_date, r.id LIMIT ?')
         .all(today, limit)
         .map(plain);
 

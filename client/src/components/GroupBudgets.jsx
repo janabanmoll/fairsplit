@@ -20,7 +20,7 @@ export default function GroupBudgets({ group, budgets, month, onUpdated }) {
   const [category, setCategory] = useState('all');
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
-  const canManage = !can('viewer') && (group.owner_id === user?.id || can('owner', 'admin'));
+  const canManage = !group.archived_at && !can('viewer') && (group.owner_id === user?.id || can('owner', 'admin'));
   const currency = group.currency || 'INR';
 
   async function saveBudget(event) {

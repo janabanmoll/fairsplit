@@ -8,6 +8,8 @@ function activityText(entry) {
   const metadata = entry.metadata;
   switch (entry.action) {
     case 'group.created': return 'created the group';
+    case 'group.archived': return 'archived the group';
+    case 'group.restored': return 'restored the group';
     case 'group.joined': return 'joined the group';
     case 'group.rejoined': return 'rejoined the group';
     case 'group.member_added': return `added ${metadata.name || 'a member'} to the group`;

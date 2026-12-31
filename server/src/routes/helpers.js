@@ -17,7 +17,7 @@ export function transaction(fn) {
 }
 
 /** A group in the active tenant that the signed-in user actually belongs to. */
-export function getGroupForUser(groupId, req) {
+export function getGroupForUser(groupId, req, { allowArchivedMutation = false } = {}) {
   const group = plain(
     getDb()
       .prepare(
@@ -30,6 +30,9 @@ export function getGroupForUser(groupId, req) {
       .get(req.user.id, req.user.id, groupId, req.workspace.id),
   );
   if (!group) throw notFound('Group not found');
+  if (group.archived_at && req.method !== 'GET' && !allowArchivedMutation) {
+    throw conflict('Archived groups are view-only. Restore this group to make changes.');
+  }
   return group;
 }
 

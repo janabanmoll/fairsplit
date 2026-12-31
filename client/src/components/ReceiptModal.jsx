@@ -7,7 +7,7 @@ import { useToast } from '../context/ToastContext.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
 
-export default function ReceiptModal({ expense, group, onClose, onUpdated }) {
+export default function ReceiptModal({ expense, group, readOnly = false, onClose, onUpdated }) {
   const toast = useToast();
   const { user } = useAuth();
   const { can } = useWorkspace();
@@ -15,7 +15,7 @@ export default function ReceiptModal({ expense, group, onClose, onUpdated }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const canEdit = !can('viewer')
+  const canEdit = !readOnly && !can('viewer')
     && (expense.created_by === user?.id || group.owner_id === user?.id || can('owner', 'admin'));
 
   useEffect(() => {
