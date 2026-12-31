@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Bell, BarChart2, CalendarClock, Check, Copy, Download, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, Upload, UserMinus, UserPlus, UsersRound } from 'lucide-react';
+import { Archive, ArrowLeft, ArrowRight, Bell, BarChart2, CalendarClock, Check, Copy, Download, ExternalLink, Pause, Play, Plus, ReceiptText, Repeat, RotateCcw, Ticket, Trash2, Upload, UserMinus, UserPlus, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { CATEGORIES, dateLabel, money, today } from '../lib/format.js';
 import { buildGroupCsv } from '../../../shared/groupCsv.js';
@@ -50,6 +50,7 @@ export default function GroupDetail() {
   const [busy, setBusy] = useState(false);
   const [reminderSending, setReminderSending] = useState('');
   const [removingMemberId, setRemovingMemberId] = useState(null);
+  const [archiveBusy, setArchiveBusy] = useState(false);
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const hasLoadedRef = useRef(false);
@@ -92,6 +93,8 @@ export default function GroupDetail() {
   if (!data) return <div className="empty-state"><h3>Group unavailable</h3><p>{error || 'This group could not be found.'}</p><Link className="button button--primary" to="/groups">Back to groups</Link></div>;
 
   const { group, members, expenses, balances_list: balances, suggestions, settlements, stats } = data;
+  const isArchived = Boolean(group.archived_at);
+  const canArchive = group.owner_id === user?.id || can('owner', 'admin');
   const myBalance = balances.find((member) => member.id === group.my_member_id)?.balance || 0;
   const recurringSuggestions = findRecurringSuggestions(expenses, recurring);
 
@@ -248,6 +251,24 @@ export default function GroupDetail() {
     }
   }
 
+  async function toggleArchived() {
+    const action = isArchived ? 'restore' : 'archive';
+    const prompt = isArchived
+      ? `Restore "${group.name}" to active groups?`
+      : `Archive "${group.name}" for everyone? Members can still view its history, but it will be read-only.`;
+    if (!window.confirm(prompt)) return;
+    setArchiveBusy(true);
+    try {
+      await api(`/groups/${group.id}/${action}`, { method: 'POST' });
+      toast(isArchived ? 'Group restored' : 'Group archived');
+      await load();
+    } catch (requestError) {
+      toast(requestError.message, 'error');
+    } finally {
+      setArchiveBusy(false);
+    }
+  }
+
   const filteredExpenses = expenses.filter((expense) => {
     const matchesCategory = categoryFilter === 'all' || expense.category === categoryFilter;
     const text = `${expense.title} ${expense.payer_name} ${expense.note}`.toLowerCase();
@@ -265,6 +286,7 @@ export default function GroupDetail() {
           <div>
             <h2>{group.name}</h2>
             <p>{group.description || 'Shared expenses live here.'}</p>
+            {isArchived && <span className="chip chip--archive"><Archive size={12} /> Archived · view only</span>}
           </div>
         </div>
         <div className="group-header__meta">
@@ -272,17 +294,25 @@ export default function GroupDetail() {
           <span>Started {dateLabel(group.created_at?.slice(0, 10))}</span>
         </div>
         <div className="group-header__actions">
+          {canArchive && (
+            <button type="button" className="button button--ghost" onClick={toggleArchived} disabled={archiveBusy}>
+              {isArchived ? <RotateCcw size={17} /> : <Archive size={17} />}
+              {archiveBusy ? 'Saving…' : isArchived ? 'Restore group' : 'Archive group'}
+            </button>
+          )}
           <Link to={`/groups/${group.id}/analytics`} className="button button--ghost"><BarChart2 size={17} /> Analytics</Link>
-          <button type="button" className="button button--ghost" onClick={() => setAddingMember((value) => !value)}><UserPlus size={17} /> Add member</button>
-          <button type="button" className="button button--ghost" onClick={() => { setRecurringDraft(null); setRecurringOpen(true); }}><Repeat size={17} /> Recurring</button>
-          <button type="button" className="button button--ghost" onClick={() => setSettlement(suggestions[0] || null)}><Check size={17} /> Settle up</button>
+          {!isArchived && <button type="button" className="button button--ghost" onClick={() => setAddingMember((value) => !value)}><UserPlus size={17} /> Add member</button>}
+          {!isArchived && <button type="button" className="button button--ghost" onClick={() => { setRecurringDraft(null); setRecurringOpen(true); }}><Repeat size={17} /> Recurring</button>}
+          {!isArchived && <button type="button" className="button button--ghost" onClick={() => setSettlement(suggestions[0] || null)}><Check size={17} /> Settle up</button>}
           <button type="button" className="button button--ghost" onClick={exportCsv} title="Export active expenses, settlements, and member shares"><Download size={17} /> Export CSV</button>
-          {!can('viewer') && <button type="button" className="button button--ghost" onClick={() => setCsvImportOpen(true)} title="Import expenses from a FairSplit CSV export"><Upload size={17} /> Import CSV</button>}
-          <button type="button" className="button button--primary" onClick={() => setExpenseOpen(true)}><Plus size={17} /> Add expense</button>
+          {!isArchived && !can('viewer') && <button type="button" className="button button--ghost" onClick={() => setCsvImportOpen(true)} title="Import expenses from a FairSplit CSV export"><Upload size={17} /> Import CSV</button>}
+          {!isArchived && <button type="button" className="button button--primary" onClick={() => setExpenseOpen(true)}><Plus size={17} /> Add expense</button>}
         </div>
       </section>
 
-      {addingMember && (
+      {isArchived && <div className="archive-readonly-banner" role="status">This group is archived and read-only. Restore it to add expenses, record payments, or make changes.</div>}
+
+      {addingMember && !isArchived && (
         <form className="inline-form card" onSubmit={addMember}>
           <label className="field"><span>Name</span><input value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Friend's name" required /></label>
           <label className="field"><span>Email <em>(optional — links their account)</em></span><input type="email" value={memberEmail} onChange={(event) => setMemberEmail(event.target.value)} placeholder="friend@example.com" /></label>
@@ -317,7 +347,7 @@ export default function GroupDetail() {
           </div>
           {filteredExpenses.length ? (
             <div className="expense-list">
-              {filteredExpenses.map((expense) => <ExpenseRow key={expense.id} expense={expense} currency={group.currency} onEdit={setEditingExpense} onDuplicate={setDuplicatingExpense} onDelete={deleteExpense} onReceipt={setReceiptExpense} onComments={setCommentsExpense} onHistory={setHistoryExpense} />)}
+              {filteredExpenses.map((expense) => <ExpenseRow key={expense.id} expense={expense} currency={group.currency} onEdit={isArchived ? undefined : setEditingExpense} onDuplicate={isArchived ? undefined : setDuplicatingExpense} onDelete={isArchived ? undefined : deleteExpense} onReceipt={setReceiptExpense} onComments={setCommentsExpense} onHistory={setHistoryExpense} />)}
             </div>
           ) : (
             <div className="empty-state empty-state--small">
@@ -367,7 +397,7 @@ export default function GroupDetail() {
                     <div className="suggestion" key={`${suggestion.from_id}-${suggestion.to_id}-${index}`}>
                       <div><strong>{suggestion.from_name}</strong><ArrowRight size={14} /><strong>{suggestion.to_name}</strong></div>
                       <span>{money(suggestion.amount, { currency: group.currency })}</span>
-                      {paymentUri && (
+                      {!isArchived && paymentUri && (
                         <a
                           className="button button--tiny button--ghost"
                           href={paymentUri}
@@ -376,7 +406,7 @@ export default function GroupDetail() {
                           <ExternalLink size={13} /> Pay via UPI
                         </a>
                       )}
-                      {suggestion.to_id === group.my_member_id
+                      {!isArchived && suggestion.to_id === group.my_member_id
                         && (suggestion.from_user_id || members.find((member) => member.id === suggestion.from_id)?.email)
                         && can('owner', 'admin', 'member') && (
                           <button
@@ -388,7 +418,7 @@ export default function GroupDetail() {
                             <Bell size={13} /> {reminderSending === `${suggestion.from_id}-${suggestion.to_id}` ? 'Sending…' : 'Remind'}
                           </button>
                         )}
-                      <button type="button" className="button button--tiny button--ghost" onClick={() => setSettlement(suggestion)}>Settle</button>
+                      {!isArchived && <button type="button" className="button button--tiny button--ghost" onClick={() => setSettlement(suggestion)}>Settle</button>}
                     </div>
                   );
                 })}
@@ -399,17 +429,17 @@ export default function GroupDetail() {
           </section>
 
           <section className="card">
-            <div className="card__head"><div><h3>Recurring expenses</h3><p>Added automatically on schedule</p></div><button type="button" className="icon-button" onClick={runRecurring} title="Run due schedules" aria-label="Run due schedules"><Play size={15} /></button></div>
+            <div className="card__head"><div><h3>Recurring expenses</h3><p>{isArchived ? 'Paused while this group is archived' : 'Added automatically on schedule'}</p></div>{!isArchived && <button type="button" className="icon-button" onClick={runRecurring} title="Run due schedules" aria-label="Run due schedules"><Play size={15} /></button>}</div>
             {recurring.length ? (
               <div className="mini-list">
                 {recurring.map((schedule) => (
                   <div className="mini-row" key={schedule.id}>
                     <span><CalendarClock size={14} /> {schedule.title}<small className="muted"> · {schedule.frequency} · next {dateLabel(schedule.next_run_date)}</small></span>
                     <strong>{money(schedule.amount, { currency: group.currency })}</strong>
-                    <button type="button" className="icon-button" onClick={() => toggleSchedule(schedule)} title={schedule.active ? 'Pause schedule' : 'Resume schedule'} aria-label={schedule.active ? 'Pause schedule' : 'Resume schedule'}>
+                    {!isArchived && <button type="button" className="icon-button" onClick={() => toggleSchedule(schedule)} title={schedule.active ? 'Pause schedule' : 'Resume schedule'} aria-label={schedule.active ? 'Pause schedule' : 'Resume schedule'}>
                       {schedule.active ? <Pause size={14} /> : <Play size={14} />}
-                    </button>
-                    <button type="button" className="icon-button icon-button--danger" onClick={() => deleteSchedule(schedule)} title="Delete schedule" aria-label="Delete schedule"><Trash2 size={14} /></button>
+                    </button>}
+                    {!isArchived && <button type="button" className="icon-button icon-button--danger" onClick={() => deleteSchedule(schedule)} title="Delete schedule" aria-label="Delete schedule"><Trash2 size={14} /></button>}
                   </div>
                 ))}
               </div>
@@ -417,7 +447,7 @@ export default function GroupDetail() {
               <div className="empty-state empty-state--small">
                 <Repeat size={22} />
                 <p>No recurring expenses yet.</p>
-                <button type="button" className="button button--primary button--tiny" onClick={() => setRecurringOpen(true)}>Schedule one</button>
+                {!isArchived && <button type="button" className="button button--primary button--tiny" onClick={() => setRecurringOpen(true)}>Schedule one</button>}
               </div>
             )}
             {recurring.some((schedule) => schedule.last_error) && (
@@ -432,7 +462,7 @@ export default function GroupDetail() {
                 {recurringSuggestions.map((item) => (
                   <div className="recurring-suggestion" key={`${item.title}-${item.category}`}>
                     <div><strong>{item.title}</strong><small>{item.frequency} · {money(item.amount, { currency: group.currency })}</small></div>
-                    <button type="button" className="button button--tiny button--ghost" onClick={() => { setRecurringDraft(item); setRecurringOpen(true); }}>Set up</button>
+                    {!isArchived && <button type="button" className="button button--tiny button--ghost" onClick={() => { setRecurringDraft(item); setRecurringOpen(true); }}>Set up</button>}
                   </div>
                 ))}
               </div>
@@ -448,7 +478,7 @@ export default function GroupDetail() {
                   <div className="person-row" key={member.id}>
                     <Avatar name={member.name} size="sm" />
                     <div className="person-row__name"><strong>{member.name}</strong><small>{member.email || 'Invited member'}</small></div>
-                    {(group.owner_id === user?.id || can('owner', 'admin')) && member.user_id !== group.owner_id && (
+                    {!isArchived && (group.owner_id === user?.id || can('owner', 'admin')) && member.user_id !== group.owner_id && (
                       <button
                         type="button"
                         className="icon-button icon-button--danger"
@@ -489,7 +519,7 @@ export default function GroupDetail() {
                   <div className="mini-row" key={item.id}>
                     <span>{item.from_name} <ArrowRight size={13} /> {item.to_name}</span>
                     <strong>{money(item.amount, { currency: group.currency })}</strong>
-                    <button type="button" className="icon-button icon-button--danger" onClick={() => reverseSettlement(item)} title="Reverse payment" aria-label="Reverse payment"><RotateCcw size={14} /></button>
+                    {!isArchived && <button type="button" className="icon-button icon-button--danger" onClick={() => reverseSettlement(item)} title="Reverse payment" aria-label="Reverse payment"><RotateCcw size={14} /></button>}
                   </div>
                 ))}
               </div>
@@ -503,8 +533,8 @@ export default function GroupDetail() {
       {editingExpense && <ExpenseModal group={{ ...group, members }} expense={editingExpense} onClose={() => setEditingExpense(null)} onCreated={load} />}
       {duplicatingExpense && <ExpenseModal group={{ ...group, members }} expense={duplicatingExpense} duplicate onClose={() => setDuplicatingExpense(null)} onCreated={load} />}
       {recurringOpen && <RecurringModal key={recurringDraft ? `${recurringDraft.title}-${recurringDraft.start_date}` : 'new'} group={{ ...group, members }} initialValues={recurringDraft} onClose={() => setRecurringOpen(false)} onCreated={load} />}
-      {receiptExpense && <ReceiptModal expense={receiptExpense} group={group} onClose={() => setReceiptExpense(null)} onUpdated={load} />}
-      {commentsExpense && <ExpenseCommentsModal expense={commentsExpense} members={members} onClose={() => setCommentsExpense(null)} />}
+      {receiptExpense && <ReceiptModal expense={receiptExpense} group={group} readOnly={isArchived} onClose={() => setReceiptExpense(null)} onUpdated={load} />}
+      {commentsExpense && <ExpenseCommentsModal expense={commentsExpense} members={members} readOnly={isArchived} onClose={() => setCommentsExpense(null)} />}
       {historyExpense && <ExpenseHistoryModal expense={{ ...historyExpense, currency: group.currency }} onClose={() => setHistoryExpense(null)} />}
       {settlement !== undefined && <SettleModal group={{ ...group, members }} suggestion={settlement} onClose={() => setSettlement(undefined)} onCreated={load} />}
     </div>

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, CalendarDays, House, PartyPopper, Plus, Sparkles, Ticket, UsersRound } from 'lucide-react';
+import { Archive, ArrowRight, CalendarDays, House, PartyPopper, Plus, Sparkles, Ticket, UsersRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { CURRENCIES, money } from '../lib/format.js';
 import { useWorkspace } from '../context/WorkspaceContext.jsx';
@@ -62,6 +62,7 @@ export default function Groups() {
   const { select } = useWorkspace();
   const [searchParams, setSearchParams] = useSearchParams();
   const [groups, setGroups] = useState([]);
+  const [showArchived, setShowArchived] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
@@ -79,7 +80,7 @@ export default function Groups() {
   const load = useCallback(async () => {
     if (!hasLoadedRef.current) setLoading(true);
     try {
-      const data = await api('/groups');
+      const data = await api(`/groups${showArchived ? '?archived=true' : ''}`);
       hasLoadedRef.current = true;
       setGroups(data.groups);
       setError('');
@@ -88,7 +89,7 @@ export default function Groups() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [showArchived]);
 
   useEffect(() => {
     load();
@@ -173,14 +174,23 @@ export default function Groups() {
         </div>
       </div>
 
+      <div className="group-view-tabs" role="tablist" aria-label="Group status">
+        <button type="button" role="tab" aria-selected={!showArchived} className={!showArchived ? 'group-view-tabs__tab group-view-tabs__tab--active' : 'group-view-tabs__tab'} onClick={() => setShowArchived(false)}>
+          Active groups
+        </button>
+        <button type="button" role="tab" aria-selected={showArchived} className={showArchived ? 'group-view-tabs__tab group-view-tabs__tab--active' : 'group-view-tabs__tab'} onClick={() => setShowArchived(true)}>
+          <Archive size={15} /> Archived
+        </button>
+      </div>
+
       {error && <div className="empty-state"><h3>Couldn't load groups</h3><p>{error}</p></div>}
       {loading && <div className="group-grid"><div className="skeleton skeleton--card" /><div className="skeleton skeleton--card" /><div className="skeleton skeleton--card" /></div>}
       {!loading && !error && groups.length === 0 && (
         <div className="empty-state">
-          <span className="empty-state__icon">🧳</span>
-          <h3>No groups yet</h3>
-          <p>Create a group for a trip, a flat, or anything you share with friends.</p>
-          <button type="button" className="button button--primary" onClick={() => openCreate()}><Plus size={17} /> Create your first group</button>
+          <span className="empty-state__icon">{showArchived ? <Archive size={30} /> : '🧳'}</span>
+          <h3>{showArchived ? 'No archived groups' : 'No groups yet'}</h3>
+          <p>{showArchived ? 'Groups you archive will stay here until you restore them.' : 'Create a group for a trip, a flat, or anything you share with friends.'}</p>
+          {!showArchived && <button type="button" className="button button--primary" onClick={() => openCreate()}><Plus size={17} /> Create your first group</button>}
         </div>
       )}
 
@@ -189,7 +199,10 @@ export default function Groups() {
           <Link to={`/groups/${group.id}`} className="group-card" key={group.id}>
             <div className="group-card__top">
               <span className="group-card__icon">{groupIcon(group.name)}</span>
-              <span className="chip chip--soft">{group.currency}</span>
+              <span className="group-card__badges">
+                {group.archived_at && <span className="chip chip--archive"><Archive size={12} /> Archived</span>}
+                <span className="chip chip--soft">{group.currency}</span>
+              </span>
             </div>
             <h3>{group.name}</h3>
             <p>{group.description || 'Shared expenses live here.'}</p>

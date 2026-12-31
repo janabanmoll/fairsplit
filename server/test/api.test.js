@@ -246,4 +246,53 @@ test('register → group → expense → settle → delete works end to end', as
   assert.equal(yenTotals.net_balance, 0);
   const yenCategories = currencyDashboard.body.categories_by_currency.find((item) => item.currency === 'JPY');
   assert.equal(yenCategories.items[0].amount, 123);
+
+  const memberArchiveAttempt = await request(`/api/groups/${groupId}/archive`, {
+    method: 'POST',
+    token: tokenB,
+    workspaceId: joined.body.workspace_id,
+  });
+  assert.equal(memberArchiveAttempt.status, 403);
+
+  const archived = await request(`/api/groups/${groupId}/archive`, { method: 'POST', token: tokenA });
+  assert.equal(archived.status, 200);
+  assert.equal(archived.body.archived, true);
+
+  const archivedDashboard = await request('/api/dashboard', { token: tokenA });
+  assert.equal(archivedDashboard.body.summary.group_count, 1);
+  const activeGroups = await request('/api/groups', { token: tokenA });
+  assert.deepEqual(activeGroups.body.groups.map((group) => group.id), [yenGroup.body.group.id]);
+  const archivedGroups = await request('/api/groups?archived=true', {
+    token: tokenB,
+    workspaceId: joined.body.workspace_id,
+  });
+  assert.ok(archivedGroups.body.groups.some((group) => group.id === groupId));
+
+  const archivedDetail = await request(`/api/groups/${groupId}`, {
+    token: tokenB,
+    workspaceId: joined.body.workspace_id,
+  });
+  assert.ok(archivedDetail.body.group.archived_at);
+  const blockedExpense = await request(`/api/groups/${groupId}/expenses`, {
+    method: 'POST',
+    token: tokenB,
+    workspaceId: joined.body.workspace_id,
+    body: { title: 'Archived expense', amount: 100, payer_id: bobId, expense_date: '2026-12-18', split_mode: 'equal', splits: [{ member_id: bobId }] },
+  });
+  assert.equal(blockedExpense.status, 409);
+
+  const memberRestoreAttempt = await request(`/api/groups/${groupId}/restore`, {
+    method: 'POST',
+    token: tokenB,
+    workspaceId: joined.body.workspace_id,
+  });
+  assert.equal(memberRestoreAttempt.status, 403);
+  const restored = await request(`/api/groups/${groupId}/restore`, { method: 'POST', token: tokenA });
+  assert.equal(restored.status, 200);
+  assert.equal(restored.body.restored, true);
+
+  const restoredGroups = await request('/api/groups', { token: tokenA });
+  assert.equal(restoredGroups.body.groups.length, 2);
+  const restoredDashboard = await request('/api/dashboard', { token: tokenA });
+  assert.equal(restoredDashboard.body.summary.group_count, 2);
 });

@@ -10,7 +10,7 @@ function commentDate(value) {
   return new Date(`${value.replace(' ', 'T')}Z`).toLocaleString();
 }
 
-export default function ExpenseCommentsModal({ expense, members, onClose }) {
+export default function ExpenseCommentsModal({ expense, members, readOnly = false, onClose }) {
   const { can } = useWorkspace();
   const { user } = useAuth();
   const [comments, setComments] = useState([]);
@@ -19,7 +19,7 @@ export default function ExpenseCommentsModal({ expense, members, onClose }) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const canComment = !can('viewer');
+  const canComment = !readOnly && !can('viewer');
   const mentionableMembers = members.filter((member) => member.user_id && member.user_id !== user?.id);
 
   const load = useCallback(async () => {
@@ -143,7 +143,7 @@ export default function ExpenseCommentsModal({ expense, members, onClose }) {
             </div>
           </form>
         ) : (
-          <p className="hint">Workspace viewers can read comments but cannot post.</p>
+          <p className="hint">{readOnly ? 'Archived groups are view-only; restore this group to comment.' : 'Workspace viewers can read comments but cannot post.'}</p>
         )}
       </div>
     </Modal>

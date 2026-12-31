@@ -514,7 +514,10 @@
     "/api/groups": {
       "get": {
         "tags": ["Groups"],
-        "summary": "List groups in the active workspace",
+        "summary": "List active or archived groups in the active workspace",
+        "parameters": [
+          { "name": "archived", "in": "query", "schema": { "type": "boolean", "default": false }, "description": "Set true to list archived groups instead of active groups" }
+        ],
         "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
         "responses": { "200": { "description": "Groups with balances" } }
       },
@@ -548,6 +551,25 @@
         "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
         "responses": { "200": { "description": "Group detail" }, "404": { "description": "Not found" } }
+      }
+    },
+    "/api/groups/{id}/archive": {
+      "post": {
+        "tags": ["Groups"],
+        "summary": "Archive a group for all members",
+        "description": "Only the group owner or a workspace admin can archive. Archived groups remain viewable but are read-only.",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Group archived" }, "403": { "description": "Insufficient permissions" }, "409": { "description": "Group is already archived" } }
+      }
+    },
+    "/api/groups/{id}/restore": {
+      "post": {
+        "tags": ["Groups"],
+        "summary": "Restore an archived group",
+        "security": [{ "bearerAuth": [] }, { "workspaceHeader": [] }],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "Group restored" }, "403": { "description": "Insufficient permissions" }, "409": { "description": "Group is not archived" } }
       }
     },
     "/api/groups/{id}/activity": {

@@ -13,7 +13,7 @@ router.get('/', (req, res) => {
     .prepare(
       `SELECT g.*, m.id AS my_member_id
        FROM groups g JOIN members m ON m.group_id = g.id AND m.user_id = ? AND m.removed_at IS NULL
-       WHERE g.workspace_id = ?
+       WHERE g.workspace_id = ? AND g.archived_at IS NULL
        ORDER BY g.created_at DESC, g.id DESC`,
     )
     .all(req.user.id, req.workspace.id)

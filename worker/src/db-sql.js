@@ -71,5 +71,9 @@ export const MIGRATIONS = [
   {
     "name": "017_expense_activity.sql",
     "sql": "CREATE TABLE expense_edit_history (\r\n  id          INTEGER PRIMARY KEY AUTOINCREMENT,\r\n  expense_id  INTEGER NOT NULL REFERENCES expenses(id) ON DELETE CASCADE,\r\n  edited_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,\r\n  editor_name TEXT    NOT NULL,\r\n  before_data TEXT    NOT NULL,\r\n  after_data  TEXT    NOT NULL,\r\n  created_at  TEXT    NOT NULL DEFAULT (datetime('now'))\r\n);\r\n\r\nCREATE INDEX idx_expense_edit_history_expense\r\n  ON expense_edit_history(expense_id, id);\r\n\r\nCREATE TABLE expense_comment_mentions (\r\n  id             INTEGER PRIMARY KEY AUTOINCREMENT,\r\n  comment_id     INTEGER NOT NULL REFERENCES expense_comments(id) ON DELETE CASCADE,\r\n  user_id        INTEGER REFERENCES users(id) ON DELETE SET NULL,\r\n  mentioned_name TEXT    NOT NULL,\r\n  created_at     TEXT    NOT NULL DEFAULT (datetime('now')),\r\n  UNIQUE (comment_id, user_id)\r\n);\r\n\r\nCREATE INDEX idx_expense_comment_mentions_comment\r\n  ON expense_comment_mentions(comment_id, id);\r\n"
+  },
+  {
+    "name": "018_group_archiving.sql",
+    "sql": "ALTER TABLE groups ADD COLUMN archived_at TEXT;\r\n\r\nCREATE INDEX idx_groups_archive\r\n  ON groups(workspace_id, archived_at, created_at DESC);\r\n"
   }
 ];

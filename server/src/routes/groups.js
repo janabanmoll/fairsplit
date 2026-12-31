@@ -54,6 +54,7 @@ function addCurrentUserUpiIds(suggestions, groupId, myMemberId, currency) {
 
 router.get('/', (req, res) => {
   const db = getDb();
+  const archived = req.query.archived === 'true';
   const groups = db
     .prepare(
       `SELECT g.*, m.id AS my_member_id,
@@ -61,7 +62,7 @@ router.get('/', (req, res) => {
               (SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE group_id = g.id AND reversed_at IS NULL) AS total_spent
        FROM groups g
        JOIN members m ON m.group_id = g.id AND m.user_id = ? AND m.removed_at IS NULL
-       WHERE g.workspace_id = ?
+       WHERE g.workspace_id = ? AND ${archived ? 'g.archived_at IS NOT NULL' : 'g.archived_at IS NULL'}
        ORDER BY g.created_at DESC, g.id DESC`,
     )
     .all(req.user.id, req.workspace.id)
@@ -120,6 +121,7 @@ router.post('/join', (req, res) => {
   const db = getDb();
   const group = plain(db.prepare('SELECT * FROM groups WHERE invite_code = ?').get(code));
   if (!group) throw notFound('No group found with that invite code');
+  if (group.archived_at) throw conflict('This group is archived and cannot be joined');
 
   const targetWorkspace = plain(db.prepare('SELECT * FROM workspaces WHERE id = ?').get(group.workspace_id));
   if (!targetWorkspace) throw notFound('The group’s workspace no longer exists');
@@ -184,6 +186,46 @@ router.get('/:id', (req, res) => {
     ...data,
     suggestions: addCurrentUserUpiIds(data.suggestions, groupId, group.my_member_id, group.currency),
   });
+});
+
+router.post('/:id/archive', (req, res) => {
+  const group = getGroupForUser(Number(req.params.id), req, { allowArchivedMutation: true });
+  if (!canManageGroup(group, req)) throw forbidden('Only the group owner or a workspace admin can archive this group');
+  if (group.archived_at) throw conflict('This group is already archived');
+
+  transaction((db) => {
+    db.prepare("UPDATE groups SET archived_at = datetime('now') WHERE id = ?").run(group.id);
+    recordAudit(db, {
+      workspaceId: req.workspace.id,
+      userId: req.user.id,
+      action: 'group.archived',
+      targetType: 'group',
+      targetId: group.id,
+      metadata: { name: group.name },
+      ipAddress: req.ip,
+    });
+  });
+  res.json({ success: true, archived: true });
+});
+
+router.post('/:id/restore', (req, res) => {
+  const group = getGroupForUser(Number(req.params.id), req, { allowArchivedMutation: true });
+  if (!canManageGroup(group, req)) throw forbidden('Only the group owner or a workspace admin can restore this group');
+  if (!group.archived_at) throw conflict('This group is not archived');
+
+  transaction((db) => {
+    db.prepare('UPDATE groups SET archived_at = NULL WHERE id = ?').run(group.id);
+    recordAudit(db, {
+      workspaceId: req.workspace.id,
+      userId: req.user.id,
+      action: 'group.restored',
+      targetType: 'group',
+      targetId: group.id,
+      metadata: { name: group.name },
+      ipAddress: req.ip,
+    });
+  });
+  res.json({ success: true, restored: true });
 });
 
 router.get('/:id/activity', (req, res) => {
